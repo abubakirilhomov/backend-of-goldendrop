@@ -1,0 +1,633 @@
+# GOLDEN-DROP Backend API Documentation
+
+Base URL: `http://localhost:3001/api`
+
+---
+
+## Общие правила
+
+### Авторизация
+Для защищённых эндпоинтов передавайте JWT-токен в заголовке:
+```http
+Authorization: Bearer <token>
+```
+
+### Формат ошибок
+```json
+{
+  "success": false,
+  "message": "Описание ошибки",
+  "code": "ERROR_CODE"
+}
+```
+
+Основные коды ошибок:
+- `400` — `VALIDATION_ERROR`, `INSUFFICIENT_BALANCE`, `INVALID_AMOUNT`, `AMOUNT_TOO_LARGE`, `INVALID_COUNT`, `INVALID_PRICE`, `ALREADY_LISTED`, `SELF_PURCHASE`, `LISTING_NOT_ACTIVE`, `EMPTY_CASE`
+- `401` — `UNAUTHORIZED`, `TOKEN_INVALID`, `INVALID_CREDENTIALS`
+- `403` — `FORBIDDEN`
+- `404` — `NOT_FOUND`, `CASE_NOT_FOUND`, `ITEM_NOT_FOUND`, `LISTING_NOT_FOUND`, `LISTING_UNAVAILABLE`
+- `409` — `USER_EXISTS`, `USERNAME_TAKEN`
+- `500` — `INTERNAL_ERROR`
+
+---
+
+## 1. Health Check
+
+### `GET /api/health`
+Проверка работоспособности сервера.
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "service": "GOLDEN-DROP API",
+  "status": "ok",
+  "timestamp": "2026-11-27T14:00:00.000Z"
+}
+```
+
+---
+
+## 2. Авторизация (`/api/auth`)
+
+### `POST /api/auth/register`
+Регистрация нового пользователя. Начисляет приветственный бонус `1000` монет и создаёт запись в `transactions`.
+
+**Тело запроса:**
+```json
+{
+  "username": "PlayerOne",
+  "email": "player@example.com",
+  "password": "password123"
+}
+```
+- `username`: 3–20 символов (`a-z`, `A-Z`, `0-9`, `_`)
+- `email`: валидный email
+- `password`: минимум 6 символов
+
+**Ответ (`201 Created`):**
+```json
+{
+  "success": true,
+  "user": {
+    "id": "usr-a1b2c3d4",
+    "username": "PlayerOne",
+    "email": "player@example.com",
+    "avatar": "https://avatars.steamstatic.com/fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb_full.jpg",
+    "balance": 1000,
+    "registeredAt": "2026-11-27T14:00:00.000Z",
+    "stats": {
+      "casesOpened": 0,
+      "totalDropValue": 0,
+      "bestDrop": null
+    }
+  },
+  "token": "<jwt>",
+  "refreshToken": "<refresh_jwt>"
+}
+```
+
+---
+
+### `POST /api/auth/login`
+Вход в систему.
+
+Демо-аккаунт в сидах: `player@goldendrop.io` / `password123`.
+
+**Тело запроса:**
+```json
+{
+  "email": "player@goldendrop.io",
+  "password": "password123"
+}
+```
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "user": { ... },
+  "token": "<jwt>",
+  "refreshToken": "<refresh_jwt>"
+}
+```
+
+---
+
+### `POST /api/auth/refresh`
+Обновление access-токена.
+
+**Тело запроса** (или `Authorization: Bearer <refreshToken>`):
+```json
+{
+  "refreshToken": "<refresh_jwt>"
+}
+```
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "user": { ... },
+  "token": "<new_jwt>",
+  "refreshToken": "<new_refresh_jwt>"
+}
+```
+
+---
+
+### `GET /api/auth/me`
+🔒 Требует авторизации. Возвращает профиль текущего пользователя.
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "user": { ... }
+}
+```
+
+---
+
+## 3. Кейсы (`/api/cases`)
+
+### `GET /api/cases`
+Получение списка всех кейсов.
+
+**Query-параметры (опционально):**
+- `category`: `all` | `standard` | `premium` | `special`
+- `priceRange`: `cheap` (`<= 400`) | `medium` (`401..1000`) | `expensive` (`> 1000`)
+- `search`: поиск по названию
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": "gamma-case",
+      "name": "Gamma Case",
+      "image": "/images/cases/gamma.png",
+      "price": 499,
+      "category": "standard",
+      "isNew": false,
+      "isHot": true,
+      "discount": null,
+      "contents": [
+        {
+          "skinId": "ak47-wasteland-rebel",
+          "name": "AK-47 | Wasteland Rebel",
+          "weapon": "AK-47",
+          "category": "rifle",
+          "rarity": "RESTRICTED",
+          "image": "/images/skins/ak47-wasteland.png",
+          "collection": "Gamma Case Collection",
+          "minPrice": 500,
+          "maxPrice": 1800
+        }
+      ]
+    }
+  ]
+}
+```
+
+---
+
+### `GET /api/cases/:id`
+Детальная информация о кейсе и его содержимом.
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "data": { ... }
+}
+```
+
+---
+
+### `POST /api/cases/:id/open`
+🔒 Требует авторизации. Открытие одного кейса.
+- Атомарно списывает стоимость кейса с баланса.
+- Выбирает скин по весам редкостей CS2 (`CONSUMER`, `INDUSTRIAL`, `MILSPEC`, `RESTRICTED`, `CLASSIFIED`, `COVERT`, `GOLD`), генерирует `condition`, `float`, `pattern`, `statTrak`, `price`.
+- Добавляет предмет в `inventory_items`, записывает транзакции (`case_open`, `case_drop`), добавляет запись в `live_drops`, обновляет статистику пользователя.
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "wonSkin": {
+    "id": "inv-1234abcd",
+    "skin": {
+      "id": "ak47-vulcan",
+      "name": "AK-47 | Vulcan",
+      "weapon": "AK-47",
+      "category": "rifle",
+      "image": "/images/skins/ak47-vulcan.png",
+      "rarity": "RESTRICTED",
+      "collection": "Revolution Case Collection"
+    },
+    "condition": "MW",
+    "conditionFull": "Minimal Wear",
+    "float": 0.0834,
+    "pattern": 245,
+    "statTrak": false,
+    "price": 1200,
+    "obtainedAt": "2026-11-27T14:00:00.000Z",
+    "source": "Revolution Case",
+    "isListed": false,
+    "listingId": null
+  },
+  "newBalance": 14951,
+  "data": {
+    "wonSkin": { ... },
+    "newBalance": 14951
+  }
+}
+```
+
+---
+
+### `POST /api/cases/:id/open-multi`
+🔒 Требует авторизации. Мультиоткрытие кейса (от 1 до 10 штук).
+
+**Тело запроса:**
+```json
+{
+  "count": 3
+}
+```
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "wonSkins": [ ... ],
+  "totalValue": 3450,
+  "newBalance": 13953,
+  "data": {
+    "wonSkins": [ ... ],
+    "totalValue": 3450,
+    "newBalance": 13953
+  }
+}
+```
+
+---
+
+## 4. Инвентарь (`/api/inventory`)
+
+### `GET /api/inventory`
+🔒 Требует авторизации. Список скинов в инвентаре пользователя.
+
+**Query-параметры (опционально):**
+- `weapon`: название оружия (или `all`)
+- `rarity`: одна или несколько редкостей через запятую (`RESTRICTED,COVERT`)
+- `condition`: одно или несколько состояний через запятую (`FN,MW,FT`)
+- `minPrice`, `maxPrice`: диапазон цены
+- `statTrak`: `true` | `false`
+- `search`: поиск по названию скина
+- `sort`: `date_desc` (по умолчанию) | `price_asc` | `price_desc` | `rarity_desc` | `name_asc` | `name_desc`
+- `page`: номер страницы (по умолчанию `1`)
+- `perPage`: элементов на странице (по умолчанию `20`, макс `100`)
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "data": [ ... ],
+  "totalValue": 11600,
+  "pagination": {
+    "page": 1,
+    "perPage": 20,
+    "total": 3,
+    "totalPages": 1
+  }
+}
+```
+
+---
+
+### `GET /api/inventory/:id`
+🔒 Требует авторизации. Детали конкретного предмета в инвентаре.
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "data": { ... }
+}
+```
+
+---
+
+## 5. Маркетплейс (`/api/market`)
+
+### `GET /api/market`
+Список лотов на маркетплейсе (публичный, при наличии токена поддерживает `myListings=true`).
+
+**Query-параметры (опционально):**
+- `search`: поиск по названию скина
+- `category`: категории оружия через запятую (`rifle,pistol`)
+- `weapon`: конкретное оружие (или `all`)
+- `rarity`: редкости через запятую
+- `condition`: состояния через запятую
+- `minPrice`, `maxPrice`: диапазон цены
+- `statTrak`: `true` | `false`
+- `myListings`: `true` (требует авторизации — возвращает все лоты пользователя, включая проданные/снятые)
+- `sort`: `date_desc` (по умолчанию) | `price_asc` | `price_desc` | `float_asc` | `popular`
+- `page`, `perPage`: пагинация
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": "listing-001",
+      "seller": {
+        "id": "usr-042",
+        "username": "CS_Trader",
+        "avatar": "https://avatars.steamstatic.com/..."
+      },
+      "skin": {
+        "id": "ak47-vulcan",
+        "name": "AK-47 | Vulcan",
+        "weapon": "AK-47",
+        "category": "rifle",
+        "image": "/images/skins/ak47-vulcan.png",
+        "rarity": "RESTRICTED",
+        "condition": "MW",
+        "conditionFull": "Minimal Wear",
+        "float": 0.0834,
+        "statTrak": false,
+        "pattern": 245
+      },
+      "price": 1150,
+      "status": "active",
+      "listedAt": "2026-11-14T15:00:00Z",
+      "views": 42
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "perPage": 20,
+    "total": 7,
+    "totalPages": 1
+  }
+}
+```
+
+---
+
+### `GET /api/market/:id`
+Детали конкретного лота (увеличивает счётчик `views` на `1`).
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "data": { ... }
+}
+```
+
+---
+
+### `POST /api/market/sell`
+🔒 Требует авторизации. Выставление предмета из инвентаря на продажу.
+
+**Тело запроса:**
+```json
+{
+  "inventoryItemId": "inv-001",
+  "price": 1200
+}
+```
+
+**Ответ (`201 Created`):**
+```json
+{
+  "success": true,
+  "data": { ... },
+  "message": "Скин выставлен на продажу"
+}
+```
+
+---
+
+### `POST /api/market/buy/:id`
+🔒 Требует авторизации. Покупка лота на маркетплейсе.
+- Списывает `price` у покупателя.
+- Начисляет `price - 5%` комиссии продавцу.
+- Передаёт предмет в инвентарь покупателя, обновляет статус лота на `sold`, записывает транзакции (`market_buy`, `market_sell`) и точку в `price_history`.
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "newBalance": 14300,
+  "data": {
+    "item": { ... },
+    "newBalance": 14300
+  },
+  "message": "Скин успешно куплен!"
+}
+```
+
+---
+
+### `DELETE /api/market/:id`
+🔒 Требует авторизации. Снятие собственного активного лота с продажи (возвращает предмет в доступный инвентарь).
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Лот снят с продажи"
+}
+```
+
+---
+
+### `GET /api/market/price-history/:skinId`
+История цен по `skinId`.
+
+**Query-параметры:**
+- `period`: `7d` | `30d` (по умолчанию) | `all`
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "data": {
+    "history": [
+      { "price": 1120, "date": "2026-11-20T10:00:00.000Z" }
+    ],
+    "stats": {
+      "avg": 1150,
+      "min": 1035,
+      "max": 1265
+    }
+  }
+}
+```
+
+---
+
+## 6. Пользователь и кошелёк (`/api/user`)
+
+Все эндпоинты этого раздела 🔒 требуют авторизации.
+
+### `GET /api/user/profile`
+Получение профиля пользователя со статистикой.
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "user": { ... },
+  "data": { ... }
+}
+```
+
+---
+
+### `PUT /api/user/profile`
+Обновление `username` и/или `avatar`.
+
+**Тело запроса:**
+```json
+{
+  "username": "NewNick",
+  "avatar": "https://example.com/avatar.png"
+}
+```
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "user": { ... },
+  "data": { ... }
+}
+```
+
+---
+
+### `GET /api/user/balance`
+Текущий баланс пользователя.
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "balance": 15450,
+  "data": {
+    "balance": 15450
+  }
+}
+```
+
+---
+
+### `POST /api/user/deposit`
+Пополнение баланса (от `1` до `1 000 000` монет за раз).
+
+**Тело запроса:**
+```json
+{
+  "amount": 1000,
+  "method": "card"
+}
+```
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "balance": 16450,
+  "data": {
+    "balance": 16450,
+    "transaction": {
+      "id": "txn-abcd1234",
+      "type": "deposit",
+      "amount": 1000,
+      "balanceAfter": 16450,
+      "description": "Пополнение баланса",
+      "metadata": { "method": "card" },
+      "createdAt": "2026-11-27T14:05:00.000Z"
+    }
+  }
+}
+```
+
+---
+
+### `GET /api/user/transactions`
+История транзакций пользователя.
+
+**Query-параметры (опционально):**
+- `type`: `all` | `deposit` | `case_open` | `case_drop` | `market_buy` | `market_sell` | `market_cancel`
+- `period`: `7d` | `30d` | `all`
+- `page`, `perPage`: пагинация
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "data": [ ... ],
+  "pagination": {
+    "page": 1,
+    "perPage": 20,
+    "total": 3,
+    "totalPages": 1
+  }
+}
+```
+
+---
+
+## 7. Лайв-дропы и статистика (`/api`)
+
+### `GET /api/drops/live`
+Последние 20 дропов из кейсов для бегущей строки.
+
+### `GET /api/drops/best`
+Топ-10 самых дорогих дропов за последние 7 дней.
+
+**Формат элемента дропа:**
+```json
+{
+  "id": "drop-001",
+  "user": {
+    "username": "PremiumDrops",
+    "avatar": "https://avatars.steamstatic.com/..."
+  },
+  "skin": {
+    "id": "awp-dragon-lore",
+    "name": "AWP | Dragon Lore",
+    "image": "/images/skins/awp-dragon-lore.png",
+    "rarity": "COVERT",
+    "condition": "FN"
+  },
+  "caseName": "Gold Case",
+  "price": 25000,
+  "droppedAt": "2026-11-18T14:35:00Z"
+}
+```
+
+### `GET /api/stats`
+Общая статистика платформы.
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "data": {
+    "casesOpened": 189,
+    "marketListings": 7,
+    "registeredUsers": 5,
+    "onlineUsers": 57
+  }
+}
+```

@@ -1,0 +1,155 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { config } from '../config/env.js';
+
+const dbDir = path.dirname(path.resolve(config.dbPath));
+if (!fs.existsSync(dbDir)) {
+  fs.mkdirSync(dbDir, { recursive: true });
+}
+
+export const db = new DatabaseSync(path.resolve(config.dbPath));
+
+db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA foreign_keys = ON;');
+
+export function initSchema() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      avatar TEXT NOT NULL,
+      balance INTEGER NOT NULL DEFAULT 1000,
+      cases_opened INTEGER NOT NULL DEFAULT 0,
+      total_drop_value INTEGER NOT NULL DEFAULT 0,
+      best_drop_json TEXT,
+      registered_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS cases (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      image TEXT NOT NULL,
+      price INTEGER NOT NULL,
+      category TEXT NOT NULL DEFAULT 'standard',
+      is_new INTEGER NOT NULL DEFAULT 0,
+      is_hot INTEGER NOT NULL DEFAULT 0,
+      discount_json TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS case_contents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      case_id TEXT NOT NULL,
+      skin_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      weapon TEXT NOT NULL,
+      category TEXT NOT NULL,
+      rarity TEXT NOT NULL,
+      image TEXT NOT NULL,
+      collection TEXT NOT NULL DEFAULT 'CS2 Collection',
+      min_price INTEGER NOT NULL,
+      max_price INTEGER NOT NULL,
+      FOREIGN KEY (case_id) REFERENCES cases(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS inventory_items (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      skin_id TEXT NOT NULL,
+      skin_name TEXT NOT NULL,
+      weapon TEXT NOT NULL,
+      category TEXT NOT NULL,
+      image TEXT NOT NULL,
+      rarity TEXT NOT NULL,
+      collection TEXT NOT NULL,
+      condition TEXT NOT NULL,
+      condition_full TEXT NOT NULL,
+      float_val REAL NOT NULL,
+      pattern INTEGER NOT NULL,
+      stat_trak INTEGER NOT NULL DEFAULT 0,
+      price INTEGER NOT NULL,
+      obtained_at TEXT NOT NULL,
+      source TEXT NOT NULL,
+      is_listed INTEGER NOT NULL DEFAULT 0,
+      listing_id TEXT,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS market_listings (
+      id TEXT PRIMARY KEY,
+      seller_id TEXT NOT NULL,
+      inventory_item_id TEXT,
+      skin_id TEXT NOT NULL,
+      skin_name TEXT NOT NULL,
+      weapon TEXT NOT NULL,
+      category TEXT NOT NULL,
+      image TEXT NOT NULL,
+      rarity TEXT NOT NULL,
+      condition TEXT NOT NULL,
+      condition_full TEXT NOT NULL,
+      float_val REAL NOT NULL,
+      stat_trak INTEGER NOT NULL DEFAULT 0,
+      pattern INTEGER NOT NULL,
+      price INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',
+      listed_at TEXT NOT NULL,
+      sold_at TEXT,
+      views INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY (seller_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS transactions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      type TEXT NOT NULL,
+      amount INTEGER NOT NULL,
+      balance_after INTEGER NOT NULL,
+      description TEXT NOT NULL,
+      metadata_json TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS live_drops (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      username TEXT NOT NULL,
+      avatar TEXT NOT NULL,
+      skin_id TEXT NOT NULL,
+      skin_name TEXT NOT NULL,
+      skin_image TEXT NOT NULL,
+      rarity TEXT NOT NULL,
+      condition TEXT NOT NULL,
+      case_name TEXT NOT NULL,
+      price INTEGER NOT NULL,
+      dropped_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS price_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      skin_id TEXT NOT NULL,
+      price INTEGER NOT NULL,
+      recorded_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory_items(user_id);
+    CREATE INDEX IF NOT EXISTS idx_market_status ON market_listings(status);
+    CREATE INDEX IF NOT EXISTS idx_market_seller ON market_listings(seller_id);
+    CREATE INDEX IF NOT EXISTS idx_txn_user ON transactions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_price_history_skin ON price_history(skin_id);
+  `);
+}
+
+export function runInTransaction(fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
