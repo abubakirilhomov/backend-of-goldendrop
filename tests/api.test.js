@@ -568,4 +568,137 @@ describe('GOLDEN-DROP Backend API', () => {
     assert.ok(healthRes.data.usersCount >= 1);
     assert.ok(healthRes.data.casesCount >= 1);
   });
+
+  it('JWT Refresh Rotation & Logout: old token revoked on refresh and logout', async () => {
+    const reg = await apiRequest('/auth/register', {
+      method: 'POST',
+      body: { username: 'RotateUser', email: 'rotate@example.com', password: 'password123' },
+    });
+    assert.equal(reg.status, 201);
+    const firstRefresh = reg.data.refreshToken;
+
+    const rotated = await apiRequest('/auth/refresh', {
+      method: 'POST',
+      body: { refreshToken: firstRefresh },
+    });
+    assert.equal(rotated.status, 200);
+    assert.ok(rotated.data.refreshToken);
+    assert.notEqual(rotated.data.refreshToken, firstRefresh);
+
+    // Old refresh token must be rejected
+    const reuseOld = await apiRequest('/auth/refresh', {
+      method: 'POST',
+      body: { refreshToken: firstRefresh },
+    });
+    assert.equal(reuseOld.status, 401);
+    assert.equal(reuseOld.data.code, 'TOKEN_REVOKED');
+
+    // Logout revokes current refresh token
+    const logoutRes = await apiRequest('/auth/logout', {
+      method: 'POST',
+      body: { refreshToken: rotated.data.refreshToken },
+    });
+    assert.equal(logoutRes.status, 200);
+
+    const afterLogout = await apiRequest('/auth/refresh', {
+      method: 'POST',
+      body: { refreshToken: rotated.data.refreshToken },
+    });
+    assert.equal(afterLogout.status, 401);
+  });
+
+  it('Achievements: unlock first_case and claim reward', async () => {
+    const reg = await apiRequest('/auth/register', {
+      method: 'POST',
+      body: { username: 'AchUser', email: 'ach@example.com', password: 'password123' },
+    });
+    const token = reg.data.token;
+
+    const openRes = await apiRequest('/cases/fracture-case/open', {
+      method: 'POST',
+      token,
+    });
+    assert.equal(openRes.status, 200);
+
+    const listRes = await apiRequest('/achievements', { token });
+    assert.equal(listRes.status, 200);
+    const firstCase = listRes.data.achievements.find((a) => a.id === 'ach-first-case');
+    assert.equal(firstCase.unlocked, true);
+    assert.equal(firstCase.claimed, false);
+
+    const claimRes = await apiRequest('/achievements/ach-first-case/claim', {
+      method: 'POST',
+      token,
+    });
+    assert.equal(claimRes.status, 200);
+    assert.equal(claimRes.data.reward, 100);
+
+    const repeatClaim = await apiRequest('/achievements/ach-first-case/claim', {
+      method: 'POST',
+      token,
+    });
+    assert.equal(repeatClaim.status, 409);
+    assert.equal(repeatClaim.data.code, 'ALREADY_CLAIMED');
+  });
+
+  it('Referrals: register with referralCode grants bonuses and updates stats', async () => {
+    const regA = await apiRequest('/auth/register', {
+      method: 'POST',
+      body: { username: 'RefOwner', email: 'refowner@example.com', password: 'password123' },
+    });
+    const tokenA = regA.data.token;
+
+    const refInfo = await apiRequest('/referrals', { token: tokenA });
+    assert.equal(refInfo.status, 200);
+    assert.ok(refInfo.data.referralCode);
+
+    const regB = await apiRequest('/auth/register', {
+      method: 'POST',
+      body: {
+        username: 'RefNewcomer',
+        email: 'refnew@example.com',
+        password: 'password123',
+        referralCode: refInfo.data.referralCode,
+      },
+    });
+    assert.equal(regB.status, 201);
+    assert.equal(regB.data.user.balance, 1200);
+
+    const refAfter = await apiRequest('/referrals', { token: tokenA });
+    assert.equal(refAfter.data.invitedCount, 1);
+    assert.equal(refAfter.data.totalEarned, 300);
+  });
+
+  it('Provably Fair: get seeds, update clientSeed, and verify roll', async () => {
+    const reg = await apiRequest('/auth/register', {
+      method: 'POST',
+      body: { username: 'FairUser', email: 'fair@example.com', password: 'password123' },
+    });
+    const token = reg.data.token;
+
+    const getFair = await apiRequest('/fairness', { token });
+    assert.equal(getFair.status, 200);
+    assert.ok(getFair.data.serverSeedHash);
+    assert.ok(getFair.data.clientSeed);
+
+    const putSeed = await apiRequest('/fairness/client-seed', {
+      method: 'PUT',
+      token,
+      body: { clientSeed: 'my-custom-seed' },
+    });
+    assert.equal(putSeed.status, 200);
+    assert.equal(putSeed.data.clientSeed, 'my-custom-seed');
+
+    const verify1 = await apiRequest('/fairness/verify', {
+      method: 'POST',
+      body: { serverSeed: 'demo-server-seed', clientSeed: 'my-custom-seed', nonce: 1 },
+    });
+    const verify2 = await apiRequest('/fairness/verify', {
+      method: 'POST',
+      body: { serverSeed: 'demo-server-seed', clientSeed: 'my-custom-seed', nonce: 1 },
+    });
+    assert.equal(verify1.status, 200);
+    assert.equal(verify1.data.hash, verify2.data.hash);
+    assert.equal(verify1.data.roll, verify2.data.roll);
+  });
 });

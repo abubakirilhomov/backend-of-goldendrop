@@ -26,7 +26,12 @@ export function initSchema() {
       total_drop_value INTEGER NOT NULL DEFAULT 0,
       best_drop_json TEXT,
       registered_at TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'user'
+      role TEXT NOT NULL DEFAULT 'user',
+      referral_code TEXT,
+      referred_by TEXT,
+      server_seed TEXT,
+      client_seed TEXT,
+      nonce INTEGER NOT NULL DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS cases (
@@ -199,6 +204,36 @@ export function initSchema() {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS refresh_tokens (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS achievements (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      reward INTEGER NOT NULL,
+      target INTEGER NOT NULL DEFAULT 1,
+      metric TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS user_achievements (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      achievement_id TEXT NOT NULL,
+      claimed_at TEXT NOT NULL,
+      UNIQUE(user_id, achievement_id),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (achievement_id) REFERENCES achievements(id) ON DELETE CASCADE
+    );
+
     CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory_items(user_id);
     CREATE INDEX IF NOT EXISTS idx_market_status ON market_listings(status);
     CREATE INDEX IF NOT EXISTS idx_market_seller ON market_listings(seller_id);
@@ -209,6 +244,8 @@ export function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_battles_status ON battles(status);
     CREATE INDEX IF NOT EXISTS idx_battle_participants_battle ON battle_participants(battle_id);
     CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read);
+    CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id);
+    CREATE INDEX IF NOT EXISTS idx_users_referral_code ON users(referral_code);
   `);
 
   // Safe migrations for existing databases
@@ -218,6 +255,21 @@ export function initSchema() {
   }
   if (!userCols.some((c) => c.name === 'role')) {
     db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user';");
+  }
+  if (!userCols.some((c) => c.name === 'referral_code')) {
+    db.exec('ALTER TABLE users ADD COLUMN referral_code TEXT;');
+  }
+  if (!userCols.some((c) => c.name === 'referred_by')) {
+    db.exec('ALTER TABLE users ADD COLUMN referred_by TEXT;');
+  }
+  if (!userCols.some((c) => c.name === 'server_seed')) {
+    db.exec('ALTER TABLE users ADD COLUMN server_seed TEXT;');
+  }
+  if (!userCols.some((c) => c.name === 'client_seed')) {
+    db.exec('ALTER TABLE users ADD COLUMN client_seed TEXT;');
+  }
+  if (!userCols.some((c) => c.name === 'nonce')) {
+    db.exec('ALTER TABLE users ADD COLUMN nonce INTEGER NOT NULL DEFAULT 0;');
   }
 }
 

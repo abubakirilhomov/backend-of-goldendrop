@@ -826,3 +826,32 @@ Server-Sent Events (SSE) поток новых дропов в реальном 
 
 - `GET /api/health/details` — возвращает `uptimeSeconds`, `usersCount`, `casesCount`, `activeListingsCount`, `dbSizeBytes`.
 - `npm run backup` — создаёт безопасный снапшот `goldendrop.db` в папке `backups/` через `VACUUM INTO`.
+
+---
+
+## 16. JWT Refresh Rotation и Logout
+
+- `POST /api/auth/refresh` — проверяет `refreshToken` по таблице `refresh_tokens`, отзывает старый токен и выдаёт новую пару `{ token, refreshToken }`. При повторном использовании отозванного токена возвращает `401 TOKEN_REVOKED`.
+- `POST /api/auth/logout` — отзывает переданный `refreshToken`.
+
+---
+
+## 17. Достижения (`/api/achievements`)
+
+- `GET /api/achievements` 🔒 — список достижений с текущим прогрессом пользователя (`unlocked`, `claimed`).
+- `POST /api/achievements/:id/claim` 🔒 — получение награды монетами за выполненное достижение.
+
+---
+
+## 18. Реферальная система (`/api/referrals`)
+
+- `POST /api/auth/register` — поддерживает опциональное поле `referralCode` (бонус +200 новичку и +300 пригласившему).
+- `GET /api/referrals` 🔒 — возвращает `{ referralCode, invitedCount, totalEarned }`.
+
+---
+
+## 19. Provably Fair (`/api/fairness`)
+
+- `GET /api/fairness` 🔒 — возвращает `{ serverSeedHash, clientSeed, nonce }`.
+- `PUT /api/fairness/client-seed` 🔒 — обновляет `clientSeed`.
+- `POST /api/fairness/verify` — проверяет детерминированный SHA-256 ролл по `{ serverSeed, clientSeed, nonce }`.

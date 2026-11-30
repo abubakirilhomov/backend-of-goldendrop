@@ -167,6 +167,7 @@ const SEED_CASES = [
 export function seedIfEmpty() {
   initSchema();
   seedPromoCodesIfEmpty();
+  seedAchievementsIfEmpty();
 
   const existingCases = db.prepare('SELECT COUNT(*) AS count FROM cases').get();
   if (existingCases.count > 0) {
@@ -307,9 +308,26 @@ export function seedPromoCodesIfEmpty() {
   insertPromo.run('promo-launch', 'CS2LAUNCH', 250, 2000, nextYear, now);
 }
 
+export function seedAchievementsIfEmpty() {
+  const existing = db.prepare('SELECT COUNT(*) AS count FROM achievements').get();
+  if (existing.count > 0) return;
+
+  const insertAch = db.prepare(`
+    INSERT INTO achievements (id, code, title, description, reward, target, metric)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  insertAch.run('ach-first-case', 'first_case', 'Первый кейс', 'Откройте свой первый кейс', 100, 1, 'cases_opened');
+  insertAch.run('ach-ten-cases', 'ten_cases', 'Коллекционер', 'Откройте 10 кейсов', 500, 10, 'cases_opened');
+  insertAch.run('ach-first-market', 'first_market_buy', 'Покупатель', 'Купите первый скин на маркетплейсе', 150, 1, 'market_buy');
+  insertAch.run('ach-battle-win', 'first_battle_win', 'Победитель баттла', 'Одержите победу в кейс-баттле', 300, 1, 'battle_win');
+  insertAch.run('ach-first-upgrade', 'first_upgrade', 'Мастер апгрейда', 'Выполните свой первый апгрейд скина', 200, 1, 'upgrade');
+}
+
 // Allow running directly via `npm run seed`
 if (process.argv[1] && process.argv[1].endsWith('seed.js')) {
   seedIfEmpty();
   seedPromoCodesIfEmpty();
+  seedAchievementsIfEmpty();
   console.log('Database seeded successfully.');
 }

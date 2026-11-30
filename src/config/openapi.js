@@ -79,6 +79,22 @@ export const openApiSpec = {
         responses: okResponse(),
       },
     },
+    '/auth/refresh': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Обновление JWT пары (refresh rotation)',
+        requestBody: jsonBody({ refreshToken: { type: 'string' } }, ['refreshToken']),
+        responses: okResponse(),
+      },
+    },
+    '/auth/logout': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Выход и отзыв refreshToken',
+        requestBody: jsonBody({ refreshToken: { type: 'string' } }),
+        responses: okResponse(),
+      },
+    },
     '/cases': {
       get: { tags: ['Cases'], summary: 'Список кейсов', responses: okResponse() },
     },
@@ -366,6 +382,44 @@ export const openApiSpec = {
         security: bearerSecurity,
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
         requestBody: jsonBody({ amount: { type: 'integer' }, mode: { type: 'string', enum: ['add', 'set'] } }, ['amount']),
+        responses: okResponse(),
+      },
+    },
+    '/achievements': {
+      get: { tags: ['Achievements'], summary: 'Список достижений и прогресс', security: bearerSecurity, responses: okResponse() },
+    },
+    '/achievements/{id}/claim': {
+      post: {
+        tags: ['Achievements'],
+        summary: 'Получить награду за достижение',
+        security: bearerSecurity,
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: okResponse(),
+      },
+    },
+    '/referrals': {
+      get: { tags: ['Referrals'], summary: 'Реферальный код и статистика', security: bearerSecurity, responses: okResponse() },
+    },
+    '/fairness': {
+      get: { tags: ['Fairness'], summary: 'Текущие сиды Provably Fair', security: bearerSecurity, responses: okResponse() },
+    },
+    '/fairness/client-seed': {
+      put: {
+        tags: ['Fairness'],
+        summary: 'Обновить clientSeed',
+        security: bearerSecurity,
+        requestBody: jsonBody({ clientSeed: { type: 'string' } }, ['clientSeed']),
+        responses: okResponse(),
+      },
+    },
+    '/fairness/verify': {
+      post: {
+        tags: ['Fairness'],
+        summary: 'Проверить ролл по SHA-256',
+        requestBody: jsonBody(
+          { serverSeed: { type: 'string' }, clientSeed: { type: 'string' }, nonce: { type: 'integer' } },
+          ['serverSeed', 'clientSeed', 'nonce']
+        ),
         responses: okResponse(),
       },
     },

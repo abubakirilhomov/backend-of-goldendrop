@@ -20,6 +20,9 @@ import battlesRoutes from './routes/battles.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import leaderboardRoutes from './routes/leaderboard.routes.js';
 import notificationsRoutes from './routes/notifications.routes.js';
+import achievementsRoutes from './routes/achievements.routes.js';
+import referralsRoutes from './routes/referrals.routes.js';
+import fairnessRoutes from './routes/fairness.routes.js';
 import docsRoutes from './routes/docs.routes.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 
@@ -90,6 +93,9 @@ export function createApp() {
   app.use('/api/admin', adminRoutes);
   app.use('/api/leaderboard', leaderboardRoutes);
   app.use('/api/notifications', notificationsRoutes);
+  app.use('/api/achievements', achievementsRoutes);
+  app.use('/api/referrals', referralsRoutes);
+  app.use('/api/fairness', fairnessRoutes);
   app.use('/api', docsRoutes);
   app.use('/api', dropsRoutes);
 
