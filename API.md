@@ -731,3 +731,64 @@ Server-Sent Events (SSE) поток новых дропов в реальном 
   }
 }
 ```
+
+---
+
+## 9. Апгрейдер скинов (`/api/upgrade`)
+
+### `GET /api/upgrade/targets`
+Список доступных целевых скинов из каталога.
+- **Query-параметры:** `minPrice`, `maxPrice`, `basePrice`, `multiplier`, `rarity`, `search`, `limit` (до 200).
+- **Ответ (`200 OK`):** `{ "success": true, "targets": [...] }`
+
+### `POST /api/upgrade`
+🔒 Требует авторизации. Rate limit: 60/мин.
+- **Тело запроса:**
+  ```json
+  {
+    "itemIds": ["inv-123"],
+    "multiplier": 2
+  }
+  ```
+  *(Вместо `multiplier` (`1.5 | 2 | 5 | 10`) можно передать `targetSkinId`.)*
+- Атомарно сжигает поставленные скины, рассчитывает шанс с учётом 5% house edge (ограничен `1%..80%`), при победе выдаёт целевой скин (`source: "Upgrade"`) и записывает транзакцию `upgrade`.
+- **Ответ (`200 OK`):** `{ "success": true, "won": true, "chance": 47.5, "roll": 23.1, "inputValue": 500, "targetPrice": 1000, "item": { ... } }`
+
+---
+
+## 10. Кейс-баттлы (`/api/battles`)
+
+### `GET /api/battles`
+Список баттлов. Query-параметры: `status` (`waiting` | `finished`), `limit`.
+
+### `POST /api/battles`
+🔒 Требует авторизации. Создание комнаты кейс-баттла.
+- **Тело запроса:** `{ "mode": "1v1", "caseIds": ["fracture-case"] }` (`mode`: `1v1` или `1v1v1`).
+- Списывает `entryCost` с баланса создателя.
+
+### `POST /api/battles/:id/join`
+🔒 Требует авторизации. Присоединение к ожидающему баттлу (списывает `entryCost`).
+
+### `POST /api/battles/:id/start`
+🔒 Требует авторизации (только создатель). Запускает баттл.
+- **Тело запроса (опционально):** `{ "fillWithBots": true }` (по умолчанию `true` — заполняет свободные слоты ботами).
+- Разыгрывает все раунды, определяет победителя по максимальной сумме дропа и зачисляет все выпавшие скины победителю (`source: "Case Battle"`).
+
+---
+
+## 11. Админ-панель (`/api/admin`)
+
+🔒 Все эндпоинты требуют авторизации и роли `admin` (иначе возвращают `403 FORBIDDEN`).
+
+- **Кейсы:**
+  - `GET /api/admin/cases` — список всех кейсов
+  - `POST /api/admin/cases` — создание кейса
+  - `PATCH /api/admin/cases/:id` — обновление кейса
+  - `DELETE /api/admin/cases/:id` — удаление кейса
+- **Промокоды:**
+  - `GET /api/admin/promo` — список промокодов
+  - `POST /api/admin/promo` — создание промокода
+  - `PATCH /api/admin/promo/:id` — обновление промокода
+  - `DELETE /api/admin/promo/:id` — удаление промокода
+- **Пользователи:**
+  - `POST /api/admin/users/:id/balance` — корректировка баланса (`{ "amount": 500, "mode": "add" | "set", "reason": "..." }`)

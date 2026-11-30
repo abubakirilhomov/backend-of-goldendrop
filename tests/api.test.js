@@ -341,4 +341,175 @@ describe('GOLDEN-DROP Backend API', () => {
     assert.equal(limited.status, 429);
     assert.equal(limited.data.code, 'RATE_LIMIT_EXCEEDED');
   });
+
+  it('Skin Upgrader: GET /upgrade/targets and POST /upgrade', async () => {
+    const reg = await apiRequest('/auth/register', {
+      method: 'POST',
+      body: { username: 'UpgraderUser', email: 'upgrade@example.com', password: 'password123' },
+    });
+    const token = reg.data.token;
+
+    await apiRequest('/user/deposit', {
+      method: 'POST',
+      token,
+      body: { amount: 2000, method: 'card' },
+    });
+
+    const openRes = await apiRequest('/cases/fracture-case/open', {
+      method: 'POST',
+      token,
+    });
+    assert.equal(openRes.status, 200);
+    const wonItem = openRes.data.wonSkin;
+
+    const targetsRes = await apiRequest(`/upgrade/targets?basePrice=${wonItem.price}&multiplier=2`);
+    assert.equal(targetsRes.status, 200);
+    assert.equal(targetsRes.data.success, true);
+    assert.ok(Array.isArray(targetsRes.data.targets));
+
+    const upgradeRes = await apiRequest('/upgrade', {
+      method: 'POST',
+      token,
+      body: { itemIds: [wonItem.id], multiplier: 2 },
+    });
+    assert.equal(upgradeRes.status, 200);
+    assert.equal(upgradeRes.data.success, true);
+    assert.equal(typeof upgradeRes.data.won, 'boolean');
+    assert.ok(upgradeRes.data.chance >= 1 && upgradeRes.data.chance <= 80);
+
+    // Staked item must be removed from inventory
+    const invRes = await apiRequest('/inventory', { token });
+    assert.equal(invRes.data.data.some((i) => i.id === wonItem.id), false);
+
+    // Upgrade transaction must be recorded
+    const txnRes = await apiRequest('/user/transactions', { token });
+    assert.ok(txnRes.data.data.some((t) => t.type === 'upgrade'));
+  });
+
+  it('Case Battles: create, join, start, and award winner', async () => {
+    const reg1 = await apiRequest('/auth/register', {
+      method: 'POST',
+      body: { username: 'BattleUser1', email: 'battle1@example.com', password: 'password123' },
+    });
+    const reg2 = await apiRequest('/auth/register', {
+      method: 'POST',
+      body: { username: 'BattleUser2', email: 'battle2@example.com', password: 'password123' },
+    });
+    const token1 = reg1.data.token;
+    const token2 = reg2.data.token;
+
+    const createRes = await apiRequest('/battles', {
+      method: 'POST',
+      token: token1,
+      body: { mode: '1v1', caseIds: ['fracture-case'] },
+    });
+    assert.equal(createRes.status, 201);
+    assert.equal(createRes.data.battle.status, 'waiting');
+    const battleId = createRes.data.battle.id;
+
+    const listRes = await apiRequest('/battles?status=waiting');
+    assert.equal(listRes.status, 200);
+    assert.ok(listRes.data.battles.some((b) => b.id === battleId));
+
+    const joinRes = await apiRequest(`/battles/${battleId}/join`, {
+      method: 'POST',
+      token: token2,
+    });
+    assert.equal(joinRes.status, 200);
+    assert.equal(joinRes.data.battle.participants.length, 2);
+
+    const startRes = await apiRequest(`/battles/${battleId}/start`, {
+      method: 'POST',
+      token: token1,
+    });
+    assert.equal(startRes.status, 200);
+    assert.equal(startRes.data.battle.status, 'finished');
+    assert.ok(startRes.data.battle.winnerId);
+    assert.equal(startRes.data.battle.rounds.length, 1);
+
+    // Also verify 1v1 battle with bot auto-fill
+    const botBattleRes = await apiRequest('/battles', {
+      method: 'POST',
+      token: token1,
+      body: { mode: '1v1', caseIds: ['fracture-case'] },
+    });
+    assert.equal(botBattleRes.status, 201);
+    const botStartRes = await apiRequest(`/battles/${botBattleRes.data.battle.id}/start`, {
+      method: 'POST',
+      token: token1,
+    });
+    assert.equal(botStartRes.status, 200);
+    assert.equal(botStartRes.data.battle.participants.some((p) => p.isBot), true);
+  });
+
+  it('Admin API: 403 for regular user, CRUD cases/promo and balance adjustment for admin', async () => {
+    const reg = await apiRequest('/auth/register', {
+      method: 'POST',
+      body: { username: 'NormalUser', email: 'normal@example.com', password: 'password123' },
+    });
+    const userToken = reg.data.token;
+    const userId = reg.data.user.id;
+
+    // Regular user gets 403 FORBIDDEN
+    const forbidden = await apiRequest('/admin/cases', { token: userToken });
+    assert.equal(forbidden.status, 403);
+    assert.equal(forbidden.data.code, 'FORBIDDEN');
+
+    // Promote user to admin in DB
+    db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(userId);
+
+    // Create case
+    const createCase = await apiRequest('/admin/cases', {
+      method: 'POST',
+      token: userToken,
+      body: {
+        id: 'admin-test-case',
+        name: 'Admin Test Case',
+        price: 250,
+        category: 'special',
+      },
+    });
+    assert.equal(createCase.status, 201);
+    assert.equal(createCase.data.case.name, 'Admin Test Case');
+
+    // Update case
+    const patchCase = await apiRequest('/admin/cases/admin-test-case', {
+      method: 'PATCH',
+      token: userToken,
+      body: { price: 300 },
+    });
+    assert.equal(patchCase.status, 200);
+    assert.equal(patchCase.data.case.price, 300);
+
+    // Create promo
+    const createPromo = await apiRequest('/admin/promo', {
+      method: 'POST',
+      token: userToken,
+      body: { code: 'ADMIN999', reward: 999, maxUses: 5 },
+    });
+    assert.equal(createPromo.status, 201);
+    const promoId = createPromo.data.promo.id;
+
+    // Delete promo & case
+    const delPromo = await apiRequest(`/admin/promo/${promoId}`, {
+      method: 'DELETE',
+      token: userToken,
+    });
+    assert.equal(delPromo.status, 200);
+
+    const delCase = await apiRequest('/admin/cases/admin-test-case', {
+      method: 'DELETE',
+      token: userToken,
+    });
+    assert.equal(delCase.status, 200);
+
+    // Adjust user balance
+    const adjBalance = await apiRequest(`/admin/users/${userId}/balance`, {
+      method: 'POST',
+      token: userToken,
+      body: { amount: 500, mode: 'add', reason: 'Бонус от админа' },
+    });
+    assert.equal(adjBalance.status, 200);
+    assert.equal(adjBalance.data.user.balance, 1500);
+  });
 });

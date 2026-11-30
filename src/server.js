@@ -13,6 +13,9 @@ import marketRoutes from './routes/market.routes.js';
 import userRoutes from './routes/user.routes.js';
 import dropsRoutes from './routes/drops.routes.js';
 import promoRoutes from './routes/promo.routes.js';
+import upgradeRoutes from './routes/upgrade.routes.js';
+import battlesRoutes from './routes/battles.routes.js';
+import adminRoutes from './routes/admin.routes.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 
 export function createApp() {
@@ -47,6 +50,9 @@ export function createApp() {
   app.use('/api/market', marketRoutes);
   app.use('/api/user', userRoutes);
   app.use('/api/promo', promoRoutes);
+  app.use('/api/upgrade', upgradeRoutes);
+  app.use('/api/battles', battlesRoutes);
+  app.use('/api/admin', adminRoutes);
   app.use('/api', dropsRoutes);
 
   app.use(notFoundHandler);

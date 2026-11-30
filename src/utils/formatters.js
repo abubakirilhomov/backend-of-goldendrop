@@ -6,6 +6,7 @@ export function formatUser(row) {
     email: row.email,
     avatar: row.avatar,
     balance: row.balance,
+    role: row.role || 'user',
     registeredAt: row.registered_at,
     stats: {
       casesOpened: row.cases_opened,

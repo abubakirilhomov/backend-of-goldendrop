@@ -25,7 +25,8 @@ export function initSchema() {
       cases_opened INTEGER NOT NULL DEFAULT 0,
       total_drop_value INTEGER NOT NULL DEFAULT 0,
       best_drop_json TEXT,
-      registered_at TEXT NOT NULL
+      registered_at TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user'
     );
 
     CREATE TABLE IF NOT EXISTS cases (
@@ -155,6 +156,38 @@ export function initSchema() {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS battles (
+      id TEXT PRIMARY KEY,
+      creator_id TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      max_players INTEGER NOT NULL,
+      case_ids_json TEXT NOT NULL,
+      entry_cost INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'waiting',
+      winner_id TEXT,
+      total_pot INTEGER NOT NULL DEFAULT 0,
+      rounds_json TEXT,
+      created_at TEXT NOT NULL,
+      started_at TEXT,
+      finished_at TEXT,
+      FOREIGN KEY (creator_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS battle_participants (
+      id TEXT PRIMARY KEY,
+      battle_id TEXT NOT NULL,
+      user_id TEXT,
+      is_bot INTEGER NOT NULL DEFAULT 0,
+      username TEXT NOT NULL,
+      avatar TEXT NOT NULL,
+      slot INTEGER NOT NULL,
+      total_value INTEGER NOT NULL DEFAULT 0,
+      drops_json TEXT,
+      joined_at TEXT NOT NULL,
+      UNIQUE(battle_id, slot),
+      FOREIGN KEY (battle_id) REFERENCES battles(id) ON DELETE CASCADE
+    );
+
     CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory_items(user_id);
     CREATE INDEX IF NOT EXISTS idx_market_status ON market_listings(status);
     CREATE INDEX IF NOT EXISTS idx_market_seller ON market_listings(seller_id);
@@ -162,12 +195,17 @@ export function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_price_history_skin ON price_history(skin_id);
     CREATE INDEX IF NOT EXISTS idx_promo_code ON promo_codes(code);
     CREATE INDEX IF NOT EXISTS idx_promo_redemptions_user ON promo_redemptions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_battles_status ON battles(status);
+    CREATE INDEX IF NOT EXISTS idx_battle_participants_battle ON battle_participants(battle_id);
   `);
 
-  // Safe migration for existing databases: add last_daily_bonus_at to users if missing
+  // Safe migrations for existing databases
   const userCols = db.prepare('PRAGMA table_info(users)').all();
   if (!userCols.some((c) => c.name === 'last_daily_bonus_at')) {
     db.exec('ALTER TABLE users ADD COLUMN last_daily_bonus_at TEXT;');
+  }
+  if (!userCols.some((c) => c.name === 'role')) {
+    db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user';");
   }
 }
 
