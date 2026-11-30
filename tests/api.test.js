@@ -512,4 +512,60 @@ describe('GOLDEN-DROP Backend API', () => {
     assert.equal(adjBalance.status, 200);
     assert.equal(adjBalance.data.user.balance, 1500);
   });
+
+  it('OpenAPI Docs, Leaderboard, Notifications, and Health Details', async () => {
+    // 1. OpenAPI JSON and Swagger UI HTML
+    const specRes = await apiRequest('/openapi.json');
+    assert.equal(specRes.status, 200);
+    assert.equal(specRes.data.openapi, '3.0.3');
+    assert.ok(specRes.data.paths['/upgrade']);
+
+    const docsRes = await fetch(`${baseUrl}/docs`);
+    assert.equal(docsRes.status, 200);
+    const docsHtml = await docsRes.text();
+    assert.match(docsHtml, /SwaggerUIBundle/);
+
+    // 2. Leaderboard (public, no email leaked)
+    const lbRes = await apiRequest('/leaderboard?sort=inventory_value&limit=10');
+    assert.equal(lbRes.status, 200);
+    assert.equal(lbRes.data.success, true);
+    assert.ok(Array.isArray(lbRes.data.leaderboard));
+    if (lbRes.data.leaderboard.length > 0) {
+      assert.equal(lbRes.data.leaderboard[0].rank, 1);
+      assert.equal(lbRes.data.leaderboard[0].email, undefined);
+    }
+
+    // 3. Notifications (promo redeem triggers notification, PATCH /read marks read)
+    const reg = await apiRequest('/auth/register', {
+      method: 'POST',
+      body: { username: 'NotifUser', email: 'notif@example.com', password: 'password123' },
+    });
+    const token = reg.data.token;
+
+    await apiRequest('/promo/redeem', {
+      method: 'POST',
+      token,
+      body: { code: 'GOLDENDROP' },
+    });
+
+    const ntfRes = await apiRequest('/notifications', { token });
+    assert.equal(ntfRes.status, 200);
+    assert.ok(ntfRes.data.unreadCount >= 1);
+    assert.equal(ntfRes.data.notifications[0].type, 'promo_redeem');
+
+    const readRes = await apiRequest('/notifications/read', {
+      method: 'PATCH',
+      token,
+      body: {},
+    });
+    assert.equal(readRes.status, 200);
+    assert.equal(readRes.data.unreadCount, 0);
+
+    // 4. Health Details
+    const healthRes = await apiRequest('/health/details');
+    assert.equal(healthRes.status, 200);
+    assert.equal(healthRes.data.status, 'ok');
+    assert.ok(healthRes.data.usersCount >= 1);
+    assert.ok(healthRes.data.casesCount >= 1);
+  });
 });

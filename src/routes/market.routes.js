@@ -3,6 +3,7 @@ import { config } from '../config/env.js';
 import { db, runInTransaction } from '../db/database.js';
 import { optionalAuth, requireAuth } from '../middleware/auth.js';
 import { generateId } from '../utils/cs2.js';
+import { createNotification } from '../utils/notifications.js';
 import { formatInventoryItem, formatMarketListing } from '../utils/formatters.js';
 
 const router = Router();
@@ -391,6 +392,12 @@ router.post('/buy/:id', requireAuth, (req, res, next) => {
         }),
         now
       );
+
+      createNotification(seller.id, {
+        type: 'market_sell',
+        title: 'Скин продан на маркете',
+        message: `Ваш скин ${listing.skin_name} продан! Начислено ${sellerProceeds} монет.`,
+      });
 
       db.prepare('INSERT INTO price_history (skin_id, price, recorded_at) VALUES (?, ?, ?)').run(
         listing.skin_id,

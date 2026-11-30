@@ -3,6 +3,7 @@ import { db, runInTransaction } from '../db/database.js';
 import { requireAuth } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/rateLimit.js';
 import { generateId, rollCaseItem } from '../utils/cs2.js';
+import { createNotification } from '../utils/notifications.js';
 
 const router = Router();
 const MODE_PLAYERS = {
@@ -455,6 +456,12 @@ router.post('/:id/start', requireAuth, battleLimiter, (req, res) => {
           }),
           now
         );
+
+        createNotification(winner.user_id, {
+          type: 'battle_win',
+          title: 'Победа в кейс-баттле',
+          message: `Вы выиграли кейс-баттл #${battleRow.id} и получили ${allRolledItems.length} скинов на сумму ${totalBattleValue} монет!`,
+        });
       }
 
       const winnerIdentifier = winner.user_id || winner.id;

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -5,6 +6,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import { config } from './config/env.js';
+import { db } from './db/database.js';
 import { seedIfEmpty } from './db/seed.js';
 import authRoutes from './routes/auth.routes.js';
 import casesRoutes from './routes/cases.routes.js';
@@ -16,6 +18,9 @@ import promoRoutes from './routes/promo.routes.js';
 import upgradeRoutes from './routes/upgrade.routes.js';
 import battlesRoutes from './routes/battles.routes.js';
 import adminRoutes from './routes/admin.routes.js';
+import leaderboardRoutes from './routes/leaderboard.routes.js';
+import notificationsRoutes from './routes/notifications.routes.js';
+import docsRoutes from './routes/docs.routes.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 
 export function createApp() {
@@ -44,6 +49,36 @@ export function createApp() {
     });
   });
 
+  app.get('/api/health/details', (_req, res) => {
+    const usersCount = db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt;
+    const casesCount = db.prepare('SELECT COUNT(*) AS cnt FROM cases').get().cnt;
+    const activeListingsCount = db
+      .prepare("SELECT COUNT(*) AS cnt FROM market_listings WHERE status = 'active'")
+      .get().cnt;
+
+    const resolvedDbPath = path.resolve(config.dbPath);
+    let dbSizeBytes = 0;
+    try {
+      if (fs.existsSync(resolvedDbPath)) {
+        dbSizeBytes = fs.statSync(resolvedDbPath).size;
+      }
+    } catch {
+      dbSizeBytes = 0;
+    }
+
+    res.json({
+      success: true,
+      service: 'GOLDEN-DROP API',
+      status: 'ok',
+      uptimeSeconds: Math.round(process.uptime()),
+      usersCount,
+      casesCount,
+      activeListingsCount,
+      dbSizeBytes,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   app.use('/api/auth', authRoutes);
   app.use('/api/cases', casesRoutes);
   app.use('/api/inventory', inventoryRoutes);
@@ -53,6 +88,9 @@ export function createApp() {
   app.use('/api/upgrade', upgradeRoutes);
   app.use('/api/battles', battlesRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/leaderboard', leaderboardRoutes);
+  app.use('/api/notifications', notificationsRoutes);
+  app.use('/api', docsRoutes);
   app.use('/api', dropsRoutes);
 
   app.use(notFoundHandler);

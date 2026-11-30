@@ -3,6 +3,7 @@ import { db, runInTransaction } from '../db/database.js';
 import { requireAuth } from '../middleware/auth.js';
 import { generateId } from '../utils/cs2.js';
 import { formatTransaction } from '../utils/formatters.js';
+import { createNotification } from '../utils/notifications.js';
 
 const router = Router();
 
@@ -84,6 +85,11 @@ router.post('/redeem', requireAuth, (req, res, next) => {
       );
 
       const txn = db.prepare('SELECT * FROM transactions WHERE id = ?').get(txnId);
+      createNotification(req.user.id, {
+        type: 'promo_redeem',
+        title: 'Промокод активирован',
+        message: `Промокод ${promo.code} активирован! Начислено ${promo.reward} монет.`,
+      });
       return {
         code: promo.code,
         reward: promo.reward,

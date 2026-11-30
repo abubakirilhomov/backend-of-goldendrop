@@ -792,3 +792,37 @@ Server-Sent Events (SSE) поток новых дропов в реальном 
   - `DELETE /api/admin/promo/:id` — удаление промокода
 - **Пользователи:**
   - `POST /api/admin/users/:id/balance` — корректировка баланса (`{ "amount": 500, "mode": "add" | "set", "reason": "..." }`)
+
+---
+
+## 12. OpenAPI / Swagger документация (`/api`)
+
+- `GET /api/openapi.json` — OpenAPI 3.0.3 спецификация всех эндпоинтов.
+- `GET /api/docs` — интерактивный Swagger UI (поддерживает авторизацию по Bearer-токену).
+
+---
+
+## 13. Таблица лидеров (`/api/leaderboard`)
+
+### `GET /api/leaderboard`
+Публичный рейтинг игроков (без email и чувствительных данных).
+- **Query-параметры:** `sort` (`inventory_value` | `cases_opened` | `best_drop`), `limit` (до 100, по умолчанию 20).
+- **Ответ (`200 OK`):** `{ "success": true, "sort": "inventory_value", "leaderboard": [{ "rank": 1, "id": "...", "username": "...", "avatar": "...", "casesOpened": 10, "totalDropValue": 5000, "inventoryValue": 3200, "bestDrop": { ... } }] }`
+
+---
+
+## 14. Уведомления (`/api/notifications`)
+
+### `GET /api/notifications`
+🔒 Требует авторизации. Возвращает список уведомлений пользователя и `unreadCount`.
+Уведомления создаются автоматически при продаже скина на маркетплейсе (`market_sell`), победе в кейс-баттле (`battle_win`) и активации промокода (`promo_redeem`).
+
+### `PATCH /api/notifications/read`
+🔒 Требует авторизации. Отмечает уведомления прочитанными (`{ "ids": ["..."] }` или все непрочитанные, если `ids` не передан).
+
+---
+
+## 15. Health-метрики и бэкап SQLite
+
+- `GET /api/health/details` — возвращает `uptimeSeconds`, `usersCount`, `casesCount`, `activeListingsCount`, `dbSizeBytes`.
+- `npm run backup` — создаёт безопасный снапшот `goldendrop.db` в папке `backups/` через `VACUUM INTO`.

@@ -188,6 +188,17 @@ export function initSchema() {
       FOREIGN KEY (battle_id) REFERENCES battles(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS notifications (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      type TEXT NOT NULL,
+      title TEXT NOT NULL,
+      message TEXT NOT NULL,
+      is_read INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
     CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory_items(user_id);
     CREATE INDEX IF NOT EXISTS idx_market_status ON market_listings(status);
     CREATE INDEX IF NOT EXISTS idx_market_seller ON market_listings(seller_id);
@@ -197,6 +208,7 @@ export function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_promo_redemptions_user ON promo_redemptions(user_id);
     CREATE INDEX IF NOT EXISTS idx_battles_status ON battles(status);
     CREATE INDEX IF NOT EXISTS idx_battle_participants_battle ON battle_participants(battle_id);
+    CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read);
   `);
 
   // Safe migrations for existing databases

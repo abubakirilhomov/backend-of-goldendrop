@@ -8,6 +8,7 @@
     "start": "node --experimental-sqlite src/server.js",
     "dev": "node --experimental-sqlite --watch src/server.js",
     "seed": "node --experimental-sqlite src/db/seed.js",
+    "backup": "node --experimental-sqlite src/db/backup.js",
     "test": "node --experimental-sqlite --test tests/*.test.js"
   },
   "dependencies": {
