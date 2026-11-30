@@ -1,10 +1,12 @@
 import { Router } from 'express';
-import { db } from '../db/database.js';
+import { db, runInTransaction } from '../db/database.js';
 import { requireAuth } from '../middleware/auth.js';
-import { RARITY_ORDER } from '../utils/cs2.js';
+import { NEXT_RARITY, RARITY_ORDER, generateId, rollSkinAttributes } from '../utils/cs2.js';
 import { formatInventoryItem } from '../utils/formatters.js';
 
 const router = Router();
+const QUICK_SELL_RATE = 0.85;
+const TRADE_UP_REQUIRED_COUNT = 10;
 
 router.use(requireAuth);
 
@@ -120,6 +122,214 @@ router.get('/:id', (req, res) => {
     success: true,
     data: formatInventoryItem(item),
   });
+});
+
+router.post('/trade-up', (req, res, next) => {
+  try {
+    const rawIds = req.body?.inventoryItemIds;
+    if (!Array.isArray(rawIds) || rawIds.length !== TRADE_UP_REQUIRED_COUNT) {
+      return res.status(400).json({
+        success: false,
+        message: `Для контракта обмена необходимо ровно ${TRADE_UP_REQUIRED_COUNT} предметов`,
+        code: 'INVALID_TRADE_UP',
+      });
+    }
+
+    const uniqueIds = [...new Set(rawIds.map((id) => String(id).trim()).filter(Boolean))];
+    if (uniqueIds.length !== TRADE_UP_REQUIRED_COUNT) {
+      return res.status(400).json({
+        success: false,
+        message: 'Все 10 предметов в контракте должны быть уникальными',
+        code: 'INVALID_TRADE_UP',
+      });
+    }
+
+    const result = runInTransaction(() => {
+      const placeholders = uniqueIds.map(() => '?').join(', ');
+      const items = db
+        .prepare(`SELECT * FROM inventory_items WHERE id IN (${placeholders}) AND user_id = ?`)
+        .all(...uniqueIds, req.user.id);
+
+      if (items.length !== TRADE_UP_REQUIRED_COUNT) {
+        const err = new Error('Некоторые предметы не найдены в вашем инвентаре');
+        err.statusCode = 404;
+        err.code = 'ITEM_NOT_FOUND';
+        throw err;
+      }
+
+      if (items.some((item) => Boolean(item.is_listed))) {
+        const err = new Error('Нельзя использовать предметы, выставленные на маркетплейс');
+        err.statusCode = 400;
+        err.code = 'ALREADY_LISTED';
+        throw err;
+      }
+
+      const rarities = new Set(items.map((item) => item.rarity));
+      if (rarities.size !== 1) {
+        const err = new Error('Все предметы в контракте должны иметь одинаковую редкость');
+        err.statusCode = 400;
+        err.code = 'MIXED_RARITY';
+        throw err;
+      }
+
+      const sourceRarity = items[0].rarity;
+      const targetRarity = NEXT_RARITY[sourceRarity];
+      if (!targetRarity) {
+        const err = new Error('Предметы редкости Covert и Gold нельзя обменять по контракту');
+        err.statusCode = 400;
+        err.code = 'INVALID_RARITY_FOR_TRADE_UP';
+        throw err;
+      }
+
+      const targetPool = db
+        .prepare(`
+          SELECT DISTINCT skin_id, name, weapon, category, rarity, image, collection, min_price, max_price
+          FROM case_contents
+          WHERE rarity = ?
+        `)
+        .all(targetRarity);
+
+      if (targetPool.length === 0) {
+        const err = new Error('Нет доступных скинов следующей редкости для обмена');
+        err.statusCode = 500;
+        err.code = 'INTERNAL_ERROR';
+        throw err;
+      }
+
+      const chosenSkin = targetPool[Math.floor(Math.random() * targetPool.length)];
+      const rolled = rollSkinAttributes(chosenSkin);
+      const newInvId = generateId('inv');
+      const now = new Date().toISOString();
+
+      db.prepare(`DELETE FROM inventory_items WHERE id IN (${placeholders}) AND user_id = ?`).run(
+        ...uniqueIds,
+        req.user.id
+      );
+
+      db.prepare(`
+        INSERT INTO inventory_items (
+          id, user_id, skin_id, skin_name, weapon, category, image, rarity, collection,
+          condition, condition_full, float_val, pattern, stat_trak, price, obtained_at, source, is_listed, listing_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Trade-Up Contract', 0, NULL)
+      `).run(
+        newInvId,
+        req.user.id,
+        rolled.skin.skin_id,
+        rolled.skin.name,
+        rolled.skin.weapon,
+        rolled.skin.category,
+        rolled.skin.image,
+        rolled.skin.rarity,
+        rolled.skin.collection,
+        rolled.condition,
+        rolled.conditionFull,
+        rolled.float,
+        rolled.pattern,
+        rolled.statTrak ? 1 : 0,
+        rolled.price,
+        now
+      );
+
+      const freshUser = db.prepare('SELECT balance FROM users WHERE id = ?').get(req.user.id);
+      db.prepare(`
+        INSERT INTO transactions (id, user_id, type, amount, balance_after, description, metadata_json, created_at)
+        VALUES (?, ?, 'trade_up', 0, ?, ?, ?, ?)
+      `).run(
+        generateId('txn'),
+        req.user.id,
+        freshUser.balance,
+        `Контракт обмена: ${rolled.skin.name} (${rolled.condition})`,
+        JSON.stringify({
+          consumedItemIds: uniqueIds,
+          fromRarity: sourceRarity,
+          toRarity: targetRarity,
+          wonSkinId: rolled.skin.skin_id,
+          wonItemId: newInvId,
+        }),
+        now
+      );
+
+      const createdRow = db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(newInvId);
+      return formatInventoryItem(createdRow);
+    });
+
+    return res.json({
+      success: true,
+      wonSkin: result,
+      data: { wonSkin: result },
+      message: `Контракт выполнен! Получен скин ${result.skin.name}`,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/:id/sell', (req, res, next) => {
+  try {
+    const result = runInTransaction(() => {
+      const item = db
+        .prepare('SELECT * FROM inventory_items WHERE id = ? AND user_id = ?')
+        .get(req.params.id, req.user.id);
+
+      if (!item) {
+        const err = new Error('Предмет не найден в инвентаре');
+        err.statusCode = 404;
+        err.code = 'ITEM_NOT_FOUND';
+        throw err;
+      }
+
+      if (item.is_listed) {
+        const err = new Error('Нельзя быстро продать предмет, выставленный на маркетплейс');
+        err.statusCode = 400;
+        err.code = 'ALREADY_LISTED';
+        throw err;
+      }
+
+      const payout = Math.max(1, Math.round(item.price * QUICK_SELL_RATE));
+      const freshUser = db.prepare('SELECT balance FROM users WHERE id = ?').get(req.user.id);
+      const newBalance = freshUser.balance + payout;
+      const now = new Date().toISOString();
+
+      db.prepare('DELETE FROM inventory_items WHERE id = ? AND user_id = ?').run(item.id, req.user.id);
+      db.prepare('UPDATE users SET balance = ? WHERE id = ?').run(newBalance, req.user.id);
+
+      db.prepare(`
+        INSERT INTO transactions (id, user_id, type, amount, balance_after, description, metadata_json, created_at)
+        VALUES (?, ?, 'quick_sell', ?, ?, ?, ?, ?)
+      `).run(
+        generateId('txn'),
+        req.user.id,
+        payout,
+        newBalance,
+        `Быстрая продажа: ${item.skin_name} (${item.condition})`,
+        JSON.stringify({
+          itemId: item.id,
+          skinId: item.skin_id,
+          skinName: item.skin_name,
+          originalPrice: item.price,
+          payout,
+          rate: QUICK_SELL_RATE,
+        }),
+        now
+      );
+
+      return {
+        itemId: item.id,
+        soldPrice: payout,
+        newBalance,
+      };
+    });
+
+    return res.json({
+      success: true,
+      soldPrice: result.soldPrice,
+      newBalance: result.newBalance,
+      data: result,
+      message: `Скин продан за ${result.soldPrice} монет`,
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 export default router;

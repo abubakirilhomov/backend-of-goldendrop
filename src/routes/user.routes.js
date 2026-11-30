@@ -1,10 +1,19 @@
 import { Router } from 'express';
 import { db, runInTransaction } from '../db/database.js';
 import { requireAuth } from '../middleware/auth.js';
+import { createRateLimiter } from '../middleware/rateLimit.js';
 import { generateId } from '../utils/cs2.js';
 import { formatTransaction, formatUser } from '../utils/formatters.js';
 
 const router = Router();
+const DAILY_BONUS_AMOUNT = 100;
+const DAILY_BONUS_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+const depositLimiter = createRateLimiter({
+  windowMs: 60_000,
+  max: 15,
+  message: 'Слишком много попыток пополнения. Подождите минуту.',
+});
 
 router.use(requireAuth);
 
@@ -71,7 +80,7 @@ router.get('/balance', (req, res) => {
   });
 });
 
-router.post('/deposit', (req, res) => {
+router.post('/deposit', depositLimiter, (req, res) => {
   const amount = Number(req.body?.amount);
   const method = String(req.body?.method || 'card');
 
@@ -165,6 +174,87 @@ router.get('/transactions', (req, res) => {
       totalPages: Math.max(1, Math.ceil(totalRow.total / perPage)),
     },
   });
+});
+
+router.post('/daily-bonus', (req, res, next) => {
+  try {
+    const result = runInTransaction(() => {
+      const freshUser = db
+        .prepare('SELECT balance, last_daily_bonus_at FROM users WHERE id = ?')
+        .get(req.user.id);
+
+      const nowMs = Date.now();
+      if (freshUser.last_daily_bonus_at) {
+        const lastClaimMs = Date.parse(freshUser.last_daily_bonus_at);
+        const elapsedMs = nowMs - lastClaimMs;
+        if (elapsedMs < DAILY_BONUS_COOLDOWN_MS) {
+          const remainingMs = DAILY_BONUS_COOLDOWN_MS - elapsedMs;
+          const nextAvailableAt = new Date(lastClaimMs + DAILY_BONUS_COOLDOWN_MS).toISOString();
+          return {
+            cooldown: true,
+            remainingMs,
+            nextAvailableAt,
+          };
+        }
+      }
+
+      const now = new Date(nowMs).toISOString();
+      const nextAvailableAt = new Date(nowMs + DAILY_BONUS_COOLDOWN_MS).toISOString();
+      const newBalance = freshUser.balance + DAILY_BONUS_AMOUNT;
+
+      db.prepare('UPDATE users SET balance = ?, last_daily_bonus_at = ? WHERE id = ?').run(
+        newBalance,
+        now,
+        req.user.id
+      );
+
+      const txnId = generateId('txn');
+      db.prepare(`
+        INSERT INTO transactions (id, user_id, type, amount, balance_after, description, metadata_json, created_at)
+        VALUES (?, ?, 'daily_bonus', ?, ?, ?, ?, ?)
+      `).run(
+        txnId,
+        req.user.id,
+        DAILY_BONUS_AMOUNT,
+        newBalance,
+        'Ежедневный бонус',
+        JSON.stringify({ reward: DAILY_BONUS_AMOUNT }),
+        now
+      );
+
+      return {
+        cooldown: false,
+        reward: DAILY_BONUS_AMOUNT,
+        balance: newBalance,
+        nextAvailableAt,
+      };
+    });
+
+    if (result.cooldown) {
+      return res.status(400).json({
+        success: false,
+        message: 'Ежедневный бонус уже получен. Возвращайтесь позже.',
+        code: 'DAILY_BONUS_COOLDOWN',
+        nextAvailableAt: result.nextAvailableAt,
+        remainingMs: result.remainingMs,
+      });
+    }
+
+    return res.json({
+      success: true,
+      reward: result.reward,
+      balance: result.balance,
+      nextAvailableAt: result.nextAvailableAt,
+      data: {
+        reward: result.reward,
+        balance: result.balance,
+        nextAvailableAt: result.nextAvailableAt,
+      },
+      message: `Получен ежедневный бонус: +${result.reward} монет!`,
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 export default router;

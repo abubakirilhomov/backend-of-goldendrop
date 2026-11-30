@@ -6,9 +6,16 @@ import { config } from '../config/env.js';
 import { generateId } from '../utils/cs2.js';
 import { formatUser } from '../utils/formatters.js';
 import { requireAuth } from '../middleware/auth.js';
+import { createRateLimiter } from '../middleware/rateLimit.js';
 
 const router = Router();
 const DEFAULT_AVATAR = 'https://avatars.steamstatic.com/fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb_full.jpg';
+
+const authLimiter = createRateLimiter({
+  windowMs: 60_000,
+  max: 20,
+  message: 'Слишком много попыток авторизации. Подождите минуту.',
+});
 
 function signTokens(userId) {
   const token = jwt.sign({ userId }, config.jwtSecret, { expiresIn: config.jwtExpiresIn });
@@ -18,7 +25,7 @@ function signTokens(userId) {
   return { token, refreshToken };
 }
 
-router.post('/register', (req, res) => {
+router.post('/register', authLimiter, (req, res) => {
   const { username, email, password } = req.body || {};
 
   if (!username || typeof username !== 'string' || username.trim().length < 3 || username.trim().length > 20) {
@@ -102,7 +109,7 @@ router.post('/register', (req, res) => {
   });
 });
 
-router.post('/login', (req, res) => {
+router.post('/login', authLimiter, (req, res) => {
   const { email, password } = req.body || {};
 
   if (!email || !password) {

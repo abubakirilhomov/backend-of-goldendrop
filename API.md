@@ -22,11 +22,12 @@ Authorization: Bearer <token>
 ```
 
 Основные коды ошибок:
-- `400` — `VALIDATION_ERROR`, `INSUFFICIENT_BALANCE`, `INVALID_AMOUNT`, `AMOUNT_TOO_LARGE`, `INVALID_COUNT`, `INVALID_PRICE`, `ALREADY_LISTED`, `SELF_PURCHASE`, `LISTING_NOT_ACTIVE`, `EMPTY_CASE`
+- `400` — `VALIDATION_ERROR`, `INSUFFICIENT_BALANCE`, `INVALID_AMOUNT`, `AMOUNT_TOO_LARGE`, `INVALID_COUNT`, `INVALID_PRICE`, `ALREADY_LISTED`, `SELF_PURCHASE`, `LISTING_NOT_ACTIVE`, `EMPTY_CASE`, `PROMO_EXPIRED`, `PROMO_LIMIT_REACHED`, `DAILY_BONUS_COOLDOWN`, `INVALID_TRADE_UP`, `MIXED_RARITY`, `INVALID_RARITY_FOR_TRADE_UP`
 - `401` — `UNAUTHORIZED`, `TOKEN_INVALID`, `INVALID_CREDENTIALS`
 - `403` — `FORBIDDEN`
-- `404` — `NOT_FOUND`, `CASE_NOT_FOUND`, `ITEM_NOT_FOUND`, `LISTING_NOT_FOUND`, `LISTING_UNAVAILABLE`
-- `409` — `USER_EXISTS`, `USERNAME_TAKEN`
+- `404` — `NOT_FOUND`, `CASE_NOT_FOUND`, `ITEM_NOT_FOUND`, `LISTING_NOT_FOUND`, `LISTING_UNAVAILABLE`, `PROMO_NOT_FOUND`
+- `409` — `USER_EXISTS`, `USERNAME_TAKEN`, `PROMO_ALREADY_REDEEMED`
+- `429` — `RATE_LIMIT_EXCEEDED`
 - `500` — `INTERNAL_ERROR`
 
 ---
@@ -321,6 +322,50 @@ Authorization: Bearer <token>
 
 ---
 
+### `POST /api/inventory/:id/sell`
+🔒 Требует авторизации. Мгновенная продажа скина из инвентаря системе за 85% от текущей стоимости (`isListed` должен быть `false`).
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "soldPrice": 1020,
+  "newBalance": 16470,
+  "data": {
+    "itemId": "inv-001",
+    "soldPrice": 1020,
+    "newBalance": 16470
+  },
+  "message": "Скин продан за 1020 монет"
+}
+```
+
+---
+
+### `POST /api/inventory/trade-up`
+🔒 Требует авторизации. Контракт обмена: принимает ровно 10 уникальных предметов одной редкости (кроме `COVERT` и `GOLD`), не выставленных на маркетплейс, удаляет их и выдаёт 1 случайный скин следующей редкости.
+
+**Тело запроса:**
+```json
+{
+  "inventoryItemIds": ["inv-1", "inv-2", "...", "inv-10"]
+}
+```
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "wonSkin": { ... },
+  "data": {
+    "wonSkin": { ... }
+  },
+  "message": "Контракт выполнен! Получен скин ..."
+}
+```
+
+---
+
 ## 5. Маркетплейс (`/api/market`)
 
 ### `GET /api/market`
@@ -567,7 +612,7 @@ Authorization: Bearer <token>
 История транзакций пользователя.
 
 **Query-параметры (опционально):**
-- `type`: `all` | `deposit` | `case_open` | `case_drop` | `market_buy` | `market_sell` | `market_cancel`
+- `type`: `all` | `deposit` | `case_open` | `case_drop` | `market_buy` | `market_sell` | `market_cancel` | `quick_sell` | `promo_redeem` | `daily_bonus` | `trade_up`
 - `period`: `7d` | `30d` | `all`
 - `page`, `perPage`: пагинация
 
@@ -587,7 +632,62 @@ Authorization: Bearer <token>
 
 ---
 
-## 7. Лайв-дропы и статистика (`/api`)
+### `POST /api/user/daily-bonus`
+🔒 Требует авторизации. Получение ежедневного бонуса (`100` монет раз в 24 часа). При повторном запросе раньше срока возвращает `400 DAILY_BONUS_COOLDOWN` с полями `nextAvailableAt` и `remainingMs`.
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "reward": 100,
+  "balance": 16550,
+  "nextAvailableAt": "2026-11-28T14:05:00.000Z",
+  "data": {
+    "reward": 100,
+    "balance": 16550,
+    "nextAvailableAt": "2026-11-28T14:05:00.000Z"
+  }
+}
+```
+
+---
+
+## 7. Промокоды (`/api/promo`)
+
+### `POST /api/promo/redeem`
+🔒 Требует авторизации. Активация промокода (сиды: `WELCOME500`, `GOLDENDROP`, `CS2LAUNCH`).
+
+**Тело запроса:**
+```json
+{
+  "code": "WELCOME500"
+}
+```
+
+**Ответ (`200 OK`):**
+```json
+{
+  "success": true,
+  "reward": 500,
+  "balance": 17050,
+  "data": {
+    "code": "WELCOME500",
+    "reward": 500,
+    "balance": 17050,
+    "transaction": { ... }
+  }
+}
+```
+
+---
+
+## 8. Лайв-дропы и статистика (`/api`)
+
+### `GET /api/drops/stream`
+Server-Sent Events (SSE) поток новых дропов в реальном времени.
+- При подключении отправляет `event: connected` с JSON `{"status":"ok","onlineUsers":1}`.
+- При каждом открытии кейса (`POST /api/cases/:id/open` и `open-multi`) отправляет `event: drop` с объектом в формате Live Drop.
+- Каждые 25 секунд отправляет heartbeat `: ping`.
 
 ### `GET /api/drops/live`
 Последние 20 дропов из кейсов для бегущей строки.

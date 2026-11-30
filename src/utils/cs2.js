@@ -100,39 +100,15 @@ export function generateId(prefix) {
   return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
 }
 
-/**
- * Picks a random item from case contents weighted by CS2 rarity probabilities.
- */
-export function rollCaseItem(contents) {
-  const byRarity = new Map();
-  for (const item of contents) {
-    if (!byRarity.has(item.rarity)) {
-      byRarity.set(item.rarity, []);
-    }
-    byRarity.get(item.rarity).push(item);
-  }
+export const NEXT_RARITY = {
+  CONSUMER: 'INDUSTRIAL',
+  INDUSTRIAL: 'MILSPEC',
+  MILSPEC: 'RESTRICTED',
+  RESTRICTED: 'CLASSIFIED',
+  CLASSIFIED: 'COVERT',
+};
 
-  let totalWeight = 0;
-  const weightedBuckets = [];
-  for (const [rarity, items] of byRarity.entries()) {
-    const weight = RARITY_WEIGHTS[rarity] ?? 1;
-    totalWeight += weight;
-    weightedBuckets.push({ rarity, items, weight });
-  }
-
-  let roll = Math.random() * totalWeight;
-  let chosenBucket = weightedBuckets[0];
-  for (const bucket of weightedBuckets) {
-    roll -= bucket.weight;
-    if (roll <= 0) {
-      chosenBucket = bucket;
-      break;
-    }
-  }
-
-  const chosenSkin = chosenBucket.items[Math.floor(Math.random() * chosenBucket.items.length)];
-
-  // Roll condition
+export function rollSkinAttributes(chosenSkin) {
   const totalCondWeight = CONDITIONS.reduce((acc, c) => acc + c.weight, 0);
   let condRoll = Math.random() * totalCondWeight;
   let condition = CONDITIONS[2]; // default FT
@@ -165,4 +141,38 @@ export function rollCaseItem(contents) {
     statTrak,
     price,
   };
+}
+
+/**
+ * Picks a random item from case contents weighted by CS2 rarity probabilities.
+ */
+export function rollCaseItem(contents) {
+  const byRarity = new Map();
+  for (const item of contents) {
+    if (!byRarity.has(item.rarity)) {
+      byRarity.set(item.rarity, []);
+    }
+    byRarity.get(item.rarity).push(item);
+  }
+
+  let totalWeight = 0;
+  const weightedBuckets = [];
+  for (const [rarity, items] of byRarity.entries()) {
+    const weight = RARITY_WEIGHTS[rarity] ?? 1;
+    totalWeight += weight;
+    weightedBuckets.push({ rarity, items, weight });
+  }
+
+  let roll = Math.random() * totalWeight;
+  let chosenBucket = weightedBuckets[0];
+  for (const bucket of weightedBuckets) {
+    roll -= bucket.weight;
+    if (roll <= 0) {
+      chosenBucket = bucket;
+      break;
+    }
+  }
+
+  const chosenSkin = chosenBucket.items[Math.floor(Math.random() * chosenBucket.items.length)];
+  return rollSkinAttributes(chosenSkin);
 }

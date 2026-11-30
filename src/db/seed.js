@@ -166,6 +166,7 @@ const SEED_CASES = [
 
 export function seedIfEmpty() {
   initSchema();
+  seedPromoCodesIfEmpty();
 
   const existingCases = db.prepare('SELECT COUNT(*) AS count FROM cases').get();
   if (existingCases.count > 0) {
@@ -290,8 +291,25 @@ export function seedIfEmpty() {
   insertDrop.run('drop-003', 'usr-018', 'SkinKing', DEFAULT_AVATAR, 'karambit-fade', '★ Karambit | Fade', '/images/skins/karambit-fade.png', 'GOLD', 'FN', 'Gold Case', 18500, '2026-11-18T14:25:00Z');
 }
 
+export function seedPromoCodesIfEmpty() {
+  const existingPromo = db.prepare('SELECT COUNT(*) AS count FROM promo_codes').get();
+  if (existingPromo.count > 0) return;
+
+  const now = new Date().toISOString();
+  const nextYear = new Date(Date.now() + 365 * 86400000).toISOString();
+  const insertPromo = db.prepare(`
+    INSERT INTO promo_codes (id, code, reward, max_uses, used_count, expires_at, is_active, created_at)
+    VALUES (?, ?, ?, ?, 0, ?, 1, ?)
+  `);
+
+  insertPromo.run('promo-welcome', 'WELCOME500', 500, 1000, nextYear, now);
+  insertPromo.run('promo-goldendrop', 'GOLDENDROP', 1000, 500, nextYear, now);
+  insertPromo.run('promo-launch', 'CS2LAUNCH', 250, 2000, nextYear, now);
+}
+
 // Allow running directly via `npm run seed`
 if (process.argv[1] && process.argv[1].endsWith('seed.js')) {
   seedIfEmpty();
+  seedPromoCodesIfEmpty();
   console.log('Database seeded successfully.');
 }

@@ -134,12 +134,41 @@ export function initSchema() {
       recorded_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS promo_codes (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL UNIQUE,
+      reward INTEGER NOT NULL,
+      max_uses INTEGER NOT NULL DEFAULT 100,
+      used_count INTEGER NOT NULL DEFAULT 0,
+      expires_at TEXT,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS promo_redemptions (
+      id TEXT PRIMARY KEY,
+      promo_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      redeemed_at TEXT NOT NULL,
+      UNIQUE(promo_id, user_id),
+      FOREIGN KEY (promo_id) REFERENCES promo_codes(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
     CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory_items(user_id);
     CREATE INDEX IF NOT EXISTS idx_market_status ON market_listings(status);
     CREATE INDEX IF NOT EXISTS idx_market_seller ON market_listings(seller_id);
     CREATE INDEX IF NOT EXISTS idx_txn_user ON transactions(user_id);
     CREATE INDEX IF NOT EXISTS idx_price_history_skin ON price_history(skin_id);
+    CREATE INDEX IF NOT EXISTS idx_promo_code ON promo_codes(code);
+    CREATE INDEX IF NOT EXISTS idx_promo_redemptions_user ON promo_redemptions(user_id);
   `);
+
+  // Safe migration for existing databases: add last_daily_bonus_at to users if missing
+  const userCols = db.prepare('PRAGMA table_info(users)').all();
+  if (!userCols.some((c) => c.name === 'last_daily_bonus_at')) {
+    db.exec('ALTER TABLE users ADD COLUMN last_daily_bonus_at TEXT;');
+  }
 }
 
 export function runInTransaction(fn) {

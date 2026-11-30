@@ -1,10 +1,17 @@
 import { Router } from 'express';
 import { db, runInTransaction } from '../db/database.js';
 import { requireAuth } from '../middleware/auth.js';
+import { createRateLimiter } from '../middleware/rateLimit.js';
 import { generateId, rollCaseItem } from '../utils/cs2.js';
-import { formatCase, formatInventoryItem } from '../utils/formatters.js';
+import { formatCase, formatInventoryItem, formatLiveDrop } from '../utils/formatters.js';
+import { broadcastLiveDrop } from '../utils/dropStream.js';
 
 const router = Router();
+const caseOpenLimiter = createRateLimiter({
+  windowMs: 60_000,
+  max: 60,
+  message: 'Слишком частые открытия кейсов. Подождите немного.',
+});
 
 function openCasesForUser(userId, caseRow, contents, count) {
   const totalCost = caseRow.price * count;
@@ -37,6 +44,7 @@ function openCasesForUser(userId, caseRow, contents, count) {
     );
 
     const wonSkins = [];
+    const newDrops = [];
     let totalDropValue = 0;
     let currentBestDrop = freshUser.best_drop_json ? JSON.parse(freshUser.best_drop_json) : null;
 
@@ -96,8 +104,9 @@ function openCasesForUser(userId, caseRow, contents, count) {
         now
       );
 
+      const dropId = generateId('drop');
       insertDrop.run(
-        generateId('drop'),
+        dropId,
         userId,
         freshUser.username,
         freshUser.avatar,
@@ -112,7 +121,11 @@ function openCasesForUser(userId, caseRow, contents, count) {
       );
 
       const invRow = db.prepare('SELECT * FROM inventory_items WHERE id = ?').get(invId);
+      const dropRow = db.prepare('SELECT * FROM live_drops WHERE id = ?').get(dropId);
       wonSkins.push(formatInventoryItem(invRow));
+      if (dropRow) {
+        newDrops.push(formatLiveDrop(dropRow));
+      }
       totalDropValue += rolled.price;
 
       if (!currentBestDrop || rolled.price > currentBestDrop.value) {
@@ -142,6 +155,7 @@ function openCasesForUser(userId, caseRow, contents, count) {
 
     return {
       wonSkins,
+      newDrops,
       totalValue: totalDropValue,
       newBalance: currentBalance,
     };
@@ -200,7 +214,7 @@ router.get('/:id', (req, res) => {
   });
 });
 
-router.post('/:id/open', requireAuth, (req, res, next) => {
+router.post('/:id/open', requireAuth, caseOpenLimiter, (req, res, next) => {
   try {
     const caseRow = db.prepare('SELECT * FROM cases WHERE id = ?').get(req.params.id);
     if (!caseRow) {
@@ -221,6 +235,9 @@ router.post('/:id/open', requireAuth, (req, res, next) => {
     }
 
     const result = openCasesForUser(req.user.id, caseRow, contents, 1);
+    for (const drop of result.newDrops) {
+      broadcastLiveDrop(drop);
+    }
     const wonSkin = result.wonSkins[0];
 
     res.json({
@@ -237,7 +254,7 @@ router.post('/:id/open', requireAuth, (req, res, next) => {
   }
 });
 
-router.post('/:id/open-multi', requireAuth, (req, res, next) => {
+router.post('/:id/open-multi', requireAuth, caseOpenLimiter, (req, res, next) => {
   try {
     const count = Number(req.body?.count);
     if (!Number.isInteger(count) || count < 1 || count > 10) {
@@ -259,13 +276,20 @@ router.post('/:id/open-multi', requireAuth, (req, res, next) => {
 
     const contents = db.prepare('SELECT * FROM case_contents WHERE case_id = ?').all(caseRow.id);
     const result = openCasesForUser(req.user.id, caseRow, contents, count);
+    for (const drop of result.newDrops) {
+      broadcastLiveDrop(drop);
+    }
 
     res.json({
       success: true,
       wonSkins: result.wonSkins,
       totalValue: result.totalValue,
       newBalance: result.newBalance,
-      data: result,
+      data: {
+        wonSkins: result.wonSkins,
+        totalValue: result.totalValue,
+        newBalance: result.newBalance,
+      },
     });
   } catch (err) {
     next(err);
