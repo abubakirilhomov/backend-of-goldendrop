@@ -855,3 +855,32 @@ Server-Sent Events (SSE) поток новых дропов в реальном 
 - `GET /api/fairness` 🔒 — возвращает `{ serverSeedHash, clientSeed, nonce }`.
 - `PUT /api/fairness/client-seed` 🔒 — обновляет `clientSeed`.
 - `POST /api/fairness/verify` — проверяет детерминированный SHA-256 ролл по `{ serverSeed, clientSeed, nonce }`.
+
+---
+
+## 20. Стрим кейс-баттлов в реальном времени (`/api/battles/stream`)
+
+- `GET /api/battles/stream` — SSE-поток событий кейс-баттлов. Поддерживает опциональный query-параметр `?battleId=<id>` для фильтрации событий конкретной комнаты.
+- События:
+  - `connected` — `{ status: "ok", battleId }`
+  - `battle_created` — `{ battleId, battle }`
+  - `battle_joined` — `{ battleId, participant, battle }`
+  - `battle_round` — `{ battleId, round, caseId, caseName, rolls }`
+  - `battle_finished` — `{ battleId, winnerId, totalPot, battle }`
+
+---
+
+## 21. Аудит-логи администратора (`/api/admin/audit-logs`)
+
+- `GET /api/admin/audit-logs` 🔒 (admin) — возвращает историю действий администраторов (`case_create`, `case_update`, `case_delete`, `promo_create`, `promo_update`, `promo_delete`, `balance_adjust`).
+- Query-параметры: `page` (по умолчанию `1`), `limit` (по умолчанию `20`, макс `100`), `action` (опциональный фильтр по типу действия).
+
+---
+
+## 22. Запуск в Docker
+
+```bash
+docker compose up -d --build
+```
+
+Бэкенд будет доступен на `http://localhost:3001/api`, база данных SQLite сохраняется в томе `./data:/app/data`.

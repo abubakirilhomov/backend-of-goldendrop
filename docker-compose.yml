@@ -1,0 +1,16 @@
+services:
+  backend:
+    build: .
+    container_name: goldendrop-backend
+    ports:
+      - "3001:3001"
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DB_PATH: /app/data/goldendrop.db
+      JWT_SECRET: ${JWT_SECRET:-change_me_jwt_secret}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change_me_refresh_secret}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

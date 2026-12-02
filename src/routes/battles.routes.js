@@ -4,6 +4,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/rateLimit.js';
 import { generateId, rollCaseItem } from '../utils/cs2.js';
 import { createNotification } from '../utils/notifications.js';
+import { addBattleSseClient, broadcastBattleEvent } from '../utils/battleStream.js';
 
 const router = Router();
 const MODE_PLAYERS = {
@@ -59,6 +60,33 @@ function formatBattle(battleRow) {
     finishedAt: battleRow.finished_at || null,
   };
 }
+
+// GET /api/battles/stream
+router.get('/stream', (req, res) => {
+  const battleId = req.query.battleId ? String(req.query.battleId) : null;
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  res.write(`event: connected\ndata: ${JSON.stringify({ status: 'ok', battleId })}\n\n`);
+
+  const removeClient = addBattleSseClient(res, battleId);
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(': ping\n\n');
+    } catch {
+      clearInterval(heartbeat);
+      removeClient();
+    }
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    removeClient();
+  });
+});
 
 // GET /api/battles
 router.get('/', (req, res) => {
@@ -173,6 +201,7 @@ router.post('/', requireAuth, battleLimiter, (req, res) => {
       return formatBattle(created);
     });
 
+    broadcastBattleEvent('battle_created', { battleId: battle.id, battle }, battle.id);
     res.status(201).json({ success: true, battle });
   } catch (err) {
     if (err.statusCode) {
@@ -262,6 +291,15 @@ router.post('/:id/join', requireAuth, battleLimiter, (req, res) => {
       const updated = db.prepare('SELECT * FROM battles WHERE id = ?').get(battleRow.id);
       return formatBattle(updated);
     });
+
+    const joinedParticipant =
+      battle.participants.find((p) => p.userId === req.user.id) ||
+      battle.participants[battle.participants.length - 1];
+    broadcastBattleEvent(
+      'battle_joined',
+      { battleId: battle.id, participant: joinedParticipant, battle },
+      battle.id
+    );
 
     res.json({ success: true, battle });
   } catch (err) {
@@ -474,6 +512,30 @@ router.post('/:id/start', requireAuth, battleLimiter, (req, res) => {
       const finished = db.prepare('SELECT * FROM battles WHERE id = ?').get(battleRow.id);
       return formatBattle(finished);
     });
+
+    for (const round of battle.rounds) {
+      broadcastBattleEvent(
+        'battle_round',
+        {
+          battleId: battle.id,
+          round: round.round,
+          caseId: round.caseId,
+          caseName: round.caseName,
+          rolls: round.rolls,
+        },
+        battle.id
+      );
+    }
+    broadcastBattleEvent(
+      'battle_finished',
+      {
+        battleId: battle.id,
+        winnerId: battle.winnerId,
+        totalPot: battle.totalPot,
+        battle,
+      },
+      battle.id
+    );
 
     res.json({ success: true, battle });
   } catch (err) {

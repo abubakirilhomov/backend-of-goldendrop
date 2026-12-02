@@ -314,6 +314,21 @@ export const openApiSpec = {
     '/drops/stream': {
       get: { tags: ['Drops & Health'], summary: 'SSE поток лайв-дропов', responses: okResponse() },
     },
+    '/battles/stream': {
+      get: {
+        tags: ['Battles'],
+        summary: 'SSE поток событий кейс-баттлов (battle_created, battle_joined, battle_round, battle_finished)',
+        parameters: [
+          {
+            name: 'battleId',
+            in: 'query',
+            required: false,
+            schema: { type: 'string' },
+          },
+        ],
+        responses: okResponse(),
+      },
+    },
     '/stats': {
       get: { tags: ['Drops & Health'], summary: 'Общая статистика платформы', responses: okResponse() },
     },
@@ -382,6 +397,19 @@ export const openApiSpec = {
         security: bearerSecurity,
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
         requestBody: jsonBody({ amount: { type: 'integer' }, mode: { type: 'string', enum: ['add', 'set'] } }, ['amount']),
+        responses: okResponse(),
+      },
+    },
+    '/admin/audit-logs': {
+      get: {
+        tags: ['Admin'],
+        summary: 'Аудит-логи действий администратора (admin)',
+        security: bearerSecurity,
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 20 } },
+          { name: 'action', in: 'query', schema: { type: 'string' } },
+        ],
         responses: okResponse(),
       },
     },
