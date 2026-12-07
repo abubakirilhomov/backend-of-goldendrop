@@ -245,7 +245,6 @@ export function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_battle_participants_battle ON battle_participants(battle_id);
     CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read);
     CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id);
-    CREATE INDEX IF NOT EXISTS idx_users_referral_code ON users(referral_code);
   `);
 
   // Safe migrations for existing databases
@@ -271,6 +270,8 @@ export function initSchema() {
   if (!userCols.some((c) => c.name === 'nonce')) {
     db.exec('ALTER TABLE users ADD COLUMN nonce INTEGER NOT NULL DEFAULT 0;');
   }
+
+  db.exec('CREATE INDEX IF NOT EXISTS idx_users_referral_code ON users(referral_code);');
 }
 
 export function runInTransaction(fn) {
