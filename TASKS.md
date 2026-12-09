@@ -19,32 +19,32 @@
 ## 📋 Текущие задачи (Фаза 12)
 
 ### TASK-818 [Малик]: WebSocket / SSE для Case Battles в реальном времени
-- **Статус:** 📋 BACKLOG
+- **Статус:** ✅ DONE
 - **Приоритет:** 🔴 HIGH
 - **Исполнитель:** Малик (с AI-агентом)
 - **Прогресс:**
-  - [ ] Добавить стрим событий комнат баттлов (`GET /api/battles/stream` или WebSocket): создание комнаты, вход игрока, раунды, итог
-  - [ ] Обновить OpenAPI, `API.md` и добавить тест в `tests/api.test.js`
+  - [x] Добавить стрим событий комнат баттлов (`GET /api/battles/stream` или WebSocket): создание комнаты, вход игрока, раунды, итог
+  - [x] Обновить OpenAPI, `API.md` и добавить тест в `tests/api.test.js`
 
 ---
 
 ### TASK-819 [Малик]: Аудит-логи действий администратора (`/api/admin/audit-logs`)
-- **Статус:** 📋 BACKLOG
+- **Статус:** ✅ DONE
 - **Приоритет:** 🟡 MEDIUM
 - **Исполнитель:** Малик (с AI-агентом)
 - **Прогресс:**
-  - [ ] Добавить таблицу `admin_audit_logs` в SQLite (`id`, `admin_id`, `action`, `target_id`, `payload`, `created_at`)
-  - [ ] Логировать изменения кейсов, промокодов и корректировки баланса
-  - [ ] Реализовать `GET /api/admin/audit-logs` с пагинацией и фильтром по `action`
-  - [ ] Обновить OpenAPI, `API.md` и добавить тест в `tests/api.test.js`
+  - [x] Добавить таблицу `admin_audit_logs` в SQLite (`id`, `admin_id`, `action`, `target_id`, `payload`, `created_at`)
+  - [x] Логировать изменения кейсов, промокодов и корректировки баланса
+  - [x] Реализовать `GET /api/admin/audit-logs` с пагинацией и фильтром по `action`
+  - [x] Обновить OpenAPI, `API.md` и добавить тест в `tests/api.test.js`
 
 ---
 
 ### TASK-820 [Малик]: Docker-упаковка (`Dockerfile`, `docker-compose.yml`)
-- **Статус:** 📋 BACKLOG
+- **Статус:** ✅ DONE
 - **Приоритет:** 🟡 MEDIUM
 - **Исполнитель:** Малик (с AI-агентом)
 - **Прогресс:**
-  - [ ] Добавить `Dockerfile` (Node 23 + том для `/app/data`) и `.dockerignore`
-  - [ ] Добавить `docker-compose.yml` для запуска бэкенда с пробросом порта `3001`
-  - [ ] Обновить `API.md` / `README.md` с инструкцией запуска в Docker
+  - [x] Добавить `Dockerfile` (Node 23 + том для `/app/data`) и `.dockerignore`
+  - [x] Добавить `docker-compose.yml` для запуска бэкенда с пробросом порта `3001`
+  - [x] Обновить `API.md` / `README.md` с инструкцией запуска в Docker

@@ -701,4 +701,113 @@ describe('GOLDEN-DROP Backend API', () => {
     assert.equal(verify1.data.hash, verify2.data.hash);
     assert.equal(verify1.data.roll, verify2.data.roll);
   });
+
+  it('Case Battles SSE Stream emits created, joined, round, and finished events', async () => {
+    const p1 = await apiRequest('/auth/register', {
+      method: 'POST',
+      body: { username: 'BattleSse1', email: 'battlesse1@example.com', password: 'password123' },
+    });
+    const p2 = await apiRequest('/auth/register', {
+      method: 'POST',
+      body: { username: 'BattleSse2', email: 'battlesse2@example.com', password: 'password123' },
+    });
+
+    const controller = new AbortController();
+    const sseRes = await fetch(`${baseUrl}/battles/stream`, { signal: controller.signal });
+    assert.equal(sseRes.status, 200);
+
+    const reader = sseRes.body.getReader();
+    const decoder = new TextDecoder();
+    let sseText = '';
+
+    async function waitForPattern(pattern) {
+      while (!pattern.test(sseText)) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        sseText += decoder.decode(value, { stream: true });
+      }
+      assert.match(sseText, pattern);
+    }
+
+    await waitForPattern(/event: connected/);
+
+    const createRes = await apiRequest('/battles', {
+      method: 'POST',
+      token: p1.data.token,
+      body: { mode: '1v1', caseIds: ['fracture-case'] },
+    });
+    assert.equal(createRes.status, 201);
+    const battleId = createRes.data.battle.id;
+    await waitForPattern(/event: battle_created/);
+
+    const joinRes = await apiRequest(`/battles/${battleId}/join`, {
+      method: 'POST',
+      token: p2.data.token,
+    });
+    assert.equal(joinRes.status, 200);
+    await waitForPattern(/event: battle_joined/);
+
+    const startRes = await apiRequest(`/battles/${battleId}/start`, {
+      method: 'POST',
+      token: p1.data.token,
+      body: { fillWithBots: false },
+    });
+    assert.equal(startRes.status, 200);
+    await waitForPattern(/event: battle_round/);
+    await waitForPattern(/event: battle_finished/);
+
+    controller.abort();
+  });
+
+  it('Admin Audit Logs: records case, promo, and balance actions with pagination and filter', async () => {
+    const regUser = await apiRequest('/auth/register', {
+      method: 'POST',
+      body: { username: 'AuditRegular', email: 'auditreg@example.com', password: 'password123' },
+    });
+    const forbiddenRes = await apiRequest('/admin/audit-logs', { token: regUser.data.token });
+    assert.equal(forbiddenRes.status, 403);
+
+    const adminReg = await apiRequest('/auth/register', {
+      method: 'POST',
+      body: { username: 'AuditAdmin', email: 'auditadmin@example.com', password: 'password123' },
+    });
+    db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(adminReg.data.user.id);
+    const adminToken = adminReg.data.token;
+
+    const createCase = await apiRequest('/admin/cases', {
+      method: 'POST',
+      token: adminToken,
+      body: { name: 'Audit Test Case', price: 150 },
+    });
+    assert.equal(createCase.status, 201);
+
+    const createPromo = await apiRequest('/admin/promo', {
+      method: 'POST',
+      token: adminToken,
+      body: { code: 'AUDIT50', reward: 50, maxUses: 5 },
+    });
+    assert.equal(createPromo.status, 201);
+
+    const adjustBal = await apiRequest(`/admin/users/${regUser.data.user.id}/balance`, {
+      method: 'POST',
+      token: adminToken,
+      body: { amount: 250, mode: 'add', reason: 'Audit test bonus' },
+    });
+    assert.equal(adjustBal.status, 200);
+
+    const logsAll = await apiRequest('/admin/audit-logs?page=1&limit=2', { token: adminToken });
+    assert.equal(logsAll.status, 200);
+    assert.equal(logsAll.data.logs.length, 2);
+    assert.equal(logsAll.data.pagination.page, 1);
+    assert.equal(logsAll.data.pagination.limit, 2);
+    assert.ok(logsAll.data.pagination.total >= 3);
+
+    const logsFiltered = await apiRequest('/admin/audit-logs?action=balance_adjust', {
+      token: adminToken,
+    });
+    assert.equal(logsFiltered.status, 200);
+    assert.ok(logsFiltered.data.logs.length >= 1);
+    assert.ok(logsFiltered.data.logs.every((l) => l.action === 'balance_adjust'));
+    assert.equal(logsFiltered.data.logs[0].targetId, regUser.data.user.id);
+  });
 });

@@ -234,6 +234,16 @@ export function initSchema() {
       FOREIGN KEY (achievement_id) REFERENCES achievements(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS admin_audit_logs (
+      id TEXT PRIMARY KEY,
+      admin_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target_id TEXT,
+      payload TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (admin_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
     CREATE INDEX IF NOT EXISTS idx_inventory_user ON inventory_items(user_id);
     CREATE INDEX IF NOT EXISTS idx_market_status ON market_listings(status);
     CREATE INDEX IF NOT EXISTS idx_market_seller ON market_listings(seller_id);
@@ -245,6 +255,8 @@ export function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_battle_participants_battle ON battle_participants(battle_id);
     CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read);
     CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id);
+    CREATE INDEX IF NOT EXISTS idx_admin_audit_action ON admin_audit_logs(action);
+    CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_logs(created_at);
   `);
 
   // Safe migrations for existing databases

@@ -8,6 +8,20 @@ const router = Router();
 
 router.use(requireAuth, requireAdmin);
 
+function logAdminAction(adminId, action, targetId = null, payload = {}) {
+  db.prepare(`
+    INSERT INTO admin_audit_logs (id, admin_id, action, target_id, payload, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(
+    generateId('audit'),
+    adminId,
+    action,
+    targetId ? String(targetId) : null,
+    JSON.stringify(payload ?? {}),
+    new Date().toISOString()
+  );
+}
+
 // ==================== CASES CRUD ====================
 
 // GET /api/admin/cases
@@ -84,6 +98,12 @@ router.post('/cases', (req, res) => {
     return formatCase(row, caseContents);
   });
 
+  logAdminAction(req.user.id, 'case_create', created.id, {
+    name: created.name,
+    price: created.price,
+    category: created.category,
+  });
+
   res.status(201).json({ success: true, case: created });
 });
 
@@ -125,6 +145,7 @@ router.patch('/cases/:id', (req, res) => {
 
   const updated = db.prepare('SELECT * FROM cases WHERE id = ?').get(existing.id);
   const contents = db.prepare('SELECT * FROM case_contents WHERE case_id = ?').all(existing.id);
+  logAdminAction(req.user.id, 'case_update', existing.id, req.body || {});
   res.json({ success: true, case: formatCase(updated, contents) });
 });
 
@@ -140,6 +161,7 @@ router.delete('/cases/:id', (req, res) => {
   }
 
   db.prepare('DELETE FROM cases WHERE id = ?').run(existing.id);
+  logAdminAction(req.user.id, 'case_delete', existing.id, {});
   res.json({ success: true, deletedId: existing.id });
 });
 
@@ -211,6 +233,11 @@ router.post('/promo', (req, res) => {
   );
 
   const created = db.prepare('SELECT * FROM promo_codes WHERE id = ?').get(promoId);
+  logAdminAction(req.user.id, 'promo_create', promoId, {
+    code: normalizedCode,
+    reward: numericReward,
+    maxUses: created.max_uses,
+  });
   res.status(201).json({ success: true, promo: formatPromo(created) });
 });
 
@@ -248,6 +275,7 @@ router.patch('/promo/:id', (req, res) => {
   );
 
   const updated = db.prepare('SELECT * FROM promo_codes WHERE id = ?').get(existing.id);
+  logAdminAction(req.user.id, 'promo_update', existing.id, req.body || {});
   res.json({ success: true, promo: formatPromo(updated) });
 });
 
@@ -263,6 +291,7 @@ router.delete('/promo/:id', (req, res) => {
   }
 
   db.prepare('DELETE FROM promo_codes WHERE id = ?').run(existing.id);
+  logAdminAction(req.user.id, 'promo_delete', existing.id, {});
   res.json({ success: true, deletedId: existing.id });
 });
 
@@ -322,6 +351,13 @@ router.post('/users/:id/balance', (req, res) => {
       return db.prepare('SELECT * FROM users WHERE id = ?').get(targetUser.id);
     });
 
+    logAdminAction(req.user.id, 'balance_adjust', updatedUser.id, {
+      mode,
+      amount: numericAmount,
+      balanceAfter: updatedUser.balance,
+      reason: String(reason),
+    });
+
     res.json({ success: true, user: formatUser(updatedUser) });
   } catch (err) {
     if (err.statusCode) {
@@ -333,6 +369,55 @@ router.post('/users/:id/balance', (req, res) => {
     }
     throw err;
   }
+});
+
+// ==================== ADMIN AUDIT LOGS ====================
+
+// GET /api/admin/audit-logs
+router.get('/audit-logs', (req, res) => {
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
+  const offset = (page - 1) * limit;
+  const action = req.query.action ? String(req.query.action).trim() : null;
+
+  const whereClause = action ? 'WHERE l.action = ?' : '';
+  const params = action ? [action] : [];
+
+  const totalRow = db
+    .prepare(`SELECT COUNT(*) AS total FROM admin_audit_logs l ${whereClause}`)
+    .get(...params);
+
+  const rows = db
+    .prepare(
+      `SELECT l.*, u.username AS admin_username
+       FROM admin_audit_logs l
+       LEFT JOIN users u ON u.id = l.admin_id
+       ${whereClause}
+       ORDER BY l.created_at DESC
+       LIMIT ? OFFSET ?`
+    )
+    .all(...params, limit, offset);
+
+  const logs = rows.map((row) => ({
+    id: row.id,
+    adminId: row.admin_id,
+    adminUsername: row.admin_username || null,
+    action: row.action,
+    targetId: row.target_id || null,
+    payload: row.payload ? JSON.parse(row.payload) : {},
+    createdAt: row.created_at,
+  }));
+
+  res.json({
+    success: true,
+    logs,
+    pagination: {
+      page,
+      limit,
+      total: totalRow.total,
+      totalPages: Math.max(1, Math.ceil(totalRow.total / limit)),
+    },
+  });
 });
 
 export default router;
